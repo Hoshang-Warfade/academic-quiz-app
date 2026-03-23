@@ -1,0 +1,284 @@
+import { useEffect, useState, useCallback } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useDispatch, useSelector } from 'react-redux';
+import {
+  useStartAttemptMutation,
+  useCheckAttemptQuery,
+  useSaveAnswerMutation,
+  useSubmitAttemptMutation,
+} from '../../api/attemptApi';
+import { useGetQuizQuery } from '../../api/quizApi';
+import {
+  startAttempt,
+  resumeAttempt,
+  setAnswer,
+  nextQuestion,
+  prevQuestion,
+  goToQuestion,
+  clearAttempt,
+  selectCurrentAttempt,
+  selectQuestions,
+  selectAnswers,
+  selectCurrentQuestionIndex,
+  selectTimeRemaining,
+} from '../../store/attemptSlice';
+import QuestionCard from '../../components/QuestionCard';
+import Timer from '../../components/Timer';
+import ProgressBar from '../../components/ProgressBar';
+import useTimer from '../../hooks/useTimer';
+import useAutoSave from '../../hooks/useAutoSave';
+import useTabDetect from '../../hooks/useTabDetect';
+import { AlertTriangle, ChevronLeft, ChevronRight, Send } from 'lucide-react';
+
+const AttemptPage = () => {
+  const { quizId } = useParams();
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
+
+  const currentAttempt = useSelector(selectCurrentAttempt);
+  const questions = useSelector(selectQuestions);
+  const answers = useSelector(selectAnswers);
+  const currentIndex = useSelector(selectCurrentQuestionIndex);
+  const timeRemaining = useSelector(selectTimeRemaining);
+
+  const [isStarting, setIsStarting] = useState(true);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+
+  const { data: quiz } = useGetQuizQuery(quizId);
+  const { data: attemptStatus } = useCheckAttemptQuery(quizId);
+  const [startAttemptMutation] = useStartAttemptMutation();
+  const [submitAttemptMutation, { isLoading: isSubmitting }] = useSubmitAttemptMutation();
+
+  const { tabSwitches, showWarning, dismissWarning } = useTabDetect();
+  useAutoSave();
+
+  const currentQuestion = questions[currentIndex];
+  const timePerQuestion = quiz?.time_per_question || 60;
+
+  // Handle time up for current question
+  const handleTimeUp = useCallback(() => {
+    if (currentIndex < questions.length - 1) {
+      dispatch(nextQuestion({ timePerQuestion }));
+    } else {
+      handleSubmit();
+    }
+  }, [currentIndex, questions.length, timePerQuestion, dispatch]);
+
+  const { formattedTime, isExpired } = useTimer(handleTimeUp, !!currentAttempt);
+
+  // Initialize attempt
+  useEffect(() => {
+    const initAttempt = async () => {
+      try {
+        if (attemptStatus?.has_in_progress) {
+          // Resume existing attempt
+          const response = await fetch(
+            `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'}/attempts/resume/${quizId}`,
+            {
+              headers: {
+                Authorization: `Bearer ${localStorage.getItem('token')}`,
+              },
+            }
+          );
+          const data = await response.json();
+          dispatch(resumeAttempt({
+            attempt_id: data.attempt_id,
+            quiz_id: quizId,
+            questions: data.questions,
+            time_per_question: data.time_per_question,
+            current_question_index: data.current_question_index,
+            answers: data.answers,
+          }));
+        } else {
+          // Start new attempt
+          const result = await startAttemptMutation(quizId).unwrap();
+          dispatch(startAttempt({
+            attempt_id: result.attempt_id,
+            quiz_id: quizId,
+            questions: result.questions,
+            time_per_question: result.time_per_question,
+            started_at: result.started_at,
+          }));
+        }
+      } catch (error) {
+        console.error('Failed to initialize attempt:', error);
+        navigate('/student/quizzes');
+      } finally {
+        setIsStarting(false);
+      }
+    };
+
+    if (quizId) {
+      initAttempt();
+    }
+
+    return () => {
+      dispatch(clearAttempt());
+    };
+  }, [quizId, attemptStatus?.has_in_progress, dispatch, navigate, startAttemptMutation]);
+
+  const handleAnswerSelect = (answer) => {
+    if (currentQuestion) {
+      dispatch(setAnswer({ questionId: currentQuestion._id, answer }));
+    }
+  };
+
+  const handleNext = () => {
+    dispatch(nextQuestion({ timePerQuestion }));
+  };
+
+  const handlePrev = () => {
+    dispatch(prevQuestion({ timePerQuestion }));
+  };
+
+  const handleGoTo = (index) => {
+    dispatch(goToQuestion({ index, timePerQuestion }));
+  };
+
+  const handleSubmit = async () => {
+    if (!currentAttempt?.attempt_id) return;
+
+    try {
+      const result = await submitAttemptMutation({
+        attemptId: currentAttempt.attempt_id,
+        answers,
+      }).unwrap();
+
+      dispatch(clearAttempt());
+      navigate(`/student/result/${result.result_id}`);
+    } catch (error) {
+      console.error('Submit failed:', error);
+    }
+  };
+
+  if (isStarting) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-lg text-gray-600">Loading quiz...</p>
+      </div>
+    );
+  }
+
+  if (!currentQuestion) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-lg text-gray-600">No questions available</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* Tab Switch Warning */}
+      {showWarning && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl p-6 max-w-md mx-4">
+            <AlertTriangle className="w-12 h-12 text-yellow-500 mx-auto mb-4" />
+            <h3 className="text-xl font-bold text-center mb-2">Tab Switch Detected!</h3>
+            <p className="text-gray-600 text-center mb-4">
+              Leaving the quiz window is not allowed. This has been recorded.
+              <br />
+              <span className="font-medium text-red-600">Total switches: {tabSwitches}</span>
+            </p>
+            <button onClick={dismissWarning} className="btn-primary w-full">
+              Continue Quiz
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Submit Confirmation */}
+      {showSubmitConfirm && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl p-6 max-w-md mx-4">
+            <h3 className="text-xl font-bold mb-2">Submit Quiz?</h3>
+            <p className="text-gray-600 mb-4">
+              You have answered {Object.keys(answers).length} out of {questions.length} questions.
+              Are you sure you want to submit?
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowSubmitConfirm(false)}
+                className="btn-secondary flex-1"
+              >
+                Continue Quiz
+              </button>
+              <button
+                onClick={handleSubmit}
+                disabled={isSubmitting}
+                className="btn-primary flex-1"
+              >
+                {isSubmitting ? 'Submitting...' : 'Submit'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Header */}
+      <header className="bg-white shadow-sm sticky top-0 z-10">
+        <div className="max-w-4xl mx-auto px-4 py-4">
+          <div className="flex items-center justify-between mb-4">
+            <h1 className="text-xl font-bold">{quiz?.title}</h1>
+            <Timer time={timeRemaining} isWarning={timeRemaining <= 10} />
+          </div>
+          <ProgressBar current={currentIndex + 1} total={questions.length} />
+        </div>
+      </header>
+
+      {/* Question */}
+      <main className="max-w-4xl mx-auto px-4 py-8">
+        <QuestionCard
+          question={currentQuestion}
+          selectedAnswer={answers[currentQuestion._id]}
+          onAnswerSelect={handleAnswerSelect}
+        />
+
+        {/* Question Navigation Dots */}
+        <div className="flex flex-wrap justify-center gap-2 mt-6 mb-8">
+          {questions.map((q, idx) => (
+            <button
+              key={q._id}
+              onClick={() => handleGoTo(idx)}
+              className={`w-8 h-8 rounded-full text-sm font-medium transition-colors
+                ${idx === currentIndex ? 'bg-blue-600 text-white' :
+                  answers[q._id] ? 'bg-green-100 text-green-700 border-2 border-green-500' :
+                  'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
+            >
+              {idx + 1}
+            </button>
+          ))}
+        </div>
+
+        {/* Navigation Buttons */}
+        <div className="flex justify-between items-center">
+          <button
+            onClick={handlePrev}
+            disabled={currentIndex === 0}
+            className="btn-secondary flex items-center gap-2"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Previous
+          </button>
+
+          {currentIndex === questions.length - 1 ? (
+            <button
+              onClick={() => setShowSubmitConfirm(true)}
+              className="btn-success flex items-center gap-2"
+            >
+              <Send className="w-4 h-4" />
+              Submit Quiz
+            </button>
+          ) : (
+            <button onClick={handleNext} className="btn-primary flex items-center gap-2">
+              Next
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export default AttemptPage;
