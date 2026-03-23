@@ -1,0 +1,94 @@
+from fastapi import APIRouter, HTTPException, status, Depends
+from typing import List
+
+from app.models.result import ResultResponse, ResultSummary, StudentAnalytics
+from app.models.user import TokenData, UserRole
+from app.services.scoring_service import (
+    get_result_by_id, get_result_by_attempt, get_student_results,
+    get_student_analytics
+)
+from app.services.quiz_service import get_quiz_by_id
+from app.services.auth_service import get_user_by_id
+from app.middleware.auth_middleware import get_current_user
+
+router = APIRouter()
+
+
+@router.get("/my", response_model=List[ResultSummary])
+async def get_my_results(
+    current_user: TokenData = Depends(get_current_user)
+):
+    """Get all results for current student."""
+    results = await get_student_results(current_user.user_id)
+    return results
+
+
+@router.get("/analytics", response_model=StudentAnalytics)
+async def get_my_analytics(
+    current_user: TokenData = Depends(get_current_user)
+):
+    """Get analytics for current student."""
+    analytics = await get_student_analytics(current_user.user_id)
+    return analytics
+
+
+@router.get("/attempt/{attempt_id}")
+async def get_result_for_attempt(
+    attempt_id: str,
+    current_user: TokenData = Depends(get_current_user)
+):
+    """Get result for a specific attempt."""
+    result = await get_result_by_attempt(attempt_id)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Result not found"
+        )
+
+    # Check authorization
+    if result["student_id"] != current_user.user_id and current_user.role not in [UserRole.TEACHER, UserRole.ADMIN]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized"
+        )
+
+    # Add quiz and student info
+    quiz = await get_quiz_by_id(result["quiz_id"])
+    student = await get_user_by_id(result["student_id"])
+
+    return {
+        **result,
+        "quiz_title": quiz["title"] if quiz else "Unknown",
+        "student_name": student["name"] if student else "Unknown"
+    }
+
+
+@router.get("/{result_id}")
+async def get_result_detail(
+    result_id: str,
+    current_user: TokenData = Depends(get_current_user)
+):
+    """Get detailed result by ID."""
+    result = await get_result_by_id(result_id)
+    if not result:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Result not found"
+        )
+
+    # Check authorization
+    if result["student_id"] != current_user.user_id and current_user.role not in [UserRole.TEACHER, UserRole.ADMIN]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized"
+        )
+
+    # Add quiz and student info
+    quiz = await get_quiz_by_id(result["quiz_id"])
+    student = await get_user_by_id(result["student_id"])
+
+    return {
+        **result,
+        "quiz_title": quiz["title"] if quiz else "Unknown",
+        "student_name": student["name"] if student else "Unknown"
+    }
