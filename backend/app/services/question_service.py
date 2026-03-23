@@ -1,4 +1,3 @@
-from datetime import datetime
 from typing import Optional, List
 import uuid
 import io
@@ -7,7 +6,7 @@ import pandas as pd
 from app.database import get_db
 from app.models.question import (
     QuestionCreate, QuestionUpdate, QuestionResponse, QuestionForAttempt,
-    QuestionBase, QuestionType, Difficulty, CSVUploadResponse
+    QuestionType, Difficulty, CSVUploadResponse
 )
 from app.services.quiz_service import update_question_count
 
