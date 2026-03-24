@@ -12,13 +12,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: quiz-backend
-    environment:
-      MONGODB_URL: mongodb://mongo:27017/quizdb
-      SECRET_KEY: local-dev-secret-key-change-me
-      ALGORITHM: HS256
-      ACCESS_TOKEN_EXPIRE_MINUTES: 1440
-      FRONTEND_URL: http://localhost:5173
-      DEBUG: "True"
+    env_file:
+      - ./backend/.env
     depends_on:
       - mongo
     ports:
