@@ -12,22 +12,32 @@ const Login = () => {
   const [login, { isLoading }] = useLoginMutation();
   const { login: handleLoginSuccess } = useAuth();
 
+  const getErrorMessage = (err) => {
+    if (err?.status === 'FETCH_ERROR') {
+      return 'Unable to reach server at http://localhost:8000. Start backend and try again.';
+    }
+    if (typeof err?.data?.detail === 'string') {
+      return err.data.detail;
+    }
+    return 'Login failed. Please try again.';
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
     try {
-      const result = await login({ email, password }).unwrap();
+      const result = await login({ email: email.trim(), password }).unwrap();
       handleLoginSuccess(result);
     } catch (err) {
-      setError(err.data?.detail || 'Login failed. Please try again.');
+      setError(getErrorMessage(err));
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="page-shell flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full">
-        <div className="card">
+        <div className="card shadow-xl border-indigo-100">
           <div className="text-center mb-8">
             <div className="mx-auto w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mb-4">
               <LogIn className="w-8 h-8 text-blue-600" />
@@ -52,7 +62,10 @@ const Login = () => {
                   id="email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError('');
+                  }}
                   required
                   className="input-field pl-10"
                   placeholder="you@example.com"
@@ -68,7 +81,10 @@ const Login = () => {
                   id="password"
                   type="password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError('');
+                  }}
                   required
                   className="input-field pl-10"
                   placeholder="••••••••"
@@ -82,7 +98,10 @@ const Login = () => {
               className="btn-primary w-full flex items-center justify-center gap-2"
             >
               {isLoading ? (
-                <span className="animate-spin">⏳</span>
+                <>
+                  <span className="animate-spin">⏳</span>
+                  Signing In...
+                </>
               ) : (
                 <>
                   <LogIn className="w-5 h-5" />

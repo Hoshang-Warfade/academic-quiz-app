@@ -42,9 +42,9 @@ const ResultPage = () => {
   const grade = getGrade(result.percentage);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-4xl mx-auto px-4 py-4">
+    <div className="page-shell">
+      <header className="page-header">
+        <div className="page-header__inner max-w-4xl">
           <Link to="/student" className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-2">
             <ArrowLeft className="w-4 h-4" />
             Back to Dashboard
@@ -54,7 +54,7 @@ const ResultPage = () => {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 py-8 space-y-6">
+      <main className="page-main max-w-4xl space-y-6">
         {/* Score Card */}
         <div className="card text-center">
           <div className="mb-6">

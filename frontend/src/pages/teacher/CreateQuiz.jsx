@@ -42,9 +42,9 @@ const CreateQuiz = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-2xl mx-auto px-4 py-4">
+    <div className="page-shell">
+      <header className="page-header">
+        <div className="page-header__inner max-w-2xl">
           <Link to="/teacher" className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-2">
             <ArrowLeft className="w-4 h-4" />
             Back to Dashboard
@@ -53,7 +53,7 @@ const CreateQuiz = () => {
         </div>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 py-8">
+      <main className="page-main max-w-2xl">
         <div className="card">
           {error && (
             <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-red-700">

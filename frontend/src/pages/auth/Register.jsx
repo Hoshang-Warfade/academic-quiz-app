@@ -15,6 +15,19 @@ const Register = () => {
   const [register, { isLoading }] = useRegisterMutation();
   const navigate = useNavigate();
 
+  const getErrorMessage = (err) => {
+    if (err?.status === 'FETCH_ERROR') {
+      return 'Unable to reach server at http://localhost:8000. Start backend and try again.';
+    }
+    if (Array.isArray(err?.data?.detail)) {
+      return err.data.detail.map((item) => item?.msg).filter(Boolean).join(', ') || 'Validation failed.';
+    }
+    if (typeof err?.data?.detail === 'string') {
+      return err.data.detail;
+    }
+    return 'Registration failed. Please try again.';
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -30,17 +43,22 @@ const Register = () => {
     }
 
     try {
-      await register({ name, email, password, role }).unwrap();
+      await register({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        role,
+      }).unwrap();
       setSuccess(true);
       setTimeout(() => navigate('/login'), 2000);
     } catch (err) {
-      setError(err.data?.detail || 'Registration failed. Please try again.');
+      setError(getErrorMessage(err));
     }
   };
 
   if (success) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-green-50 to-emerald-100">
+      <div className="page-shell flex items-center justify-center bg-gradient-to-br from-green-50 to-emerald-100">
         <div className="card text-center">
           <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
           <h2 className="text-2xl font-bold text-gray-900 mb-2">Registration Successful!</h2>
@@ -51,15 +69,15 @@ const Register = () => {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="page-shell flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full">
-        <div className="card">
+        <div className="card shadow-xl border-indigo-100">
           <div className="text-center mb-8">
             <div className="mx-auto w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mb-4">
               <UserPlus className="w-8 h-8 text-blue-600" />
             </div>
             <h2 className="text-3xl font-bold text-gray-900">Create Account</h2>
-            <p className="mt-2 text-gray-600">Join the quiz platform</p>
+            <p className="mt-2 text-gray-600">Join Quiz App</p>
           </div>
 
           {error && (
@@ -78,7 +96,10 @@ const Register = () => {
                   id="name"
                   type="text"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (error) setError('');
+                  }}
                   required
                   className="input-field pl-10"
                   placeholder="John Doe"
@@ -94,7 +115,10 @@ const Register = () => {
                   id="email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (error) setError('');
+                  }}
                   required
                   className="input-field pl-10"
                   placeholder="you@example.com"
@@ -123,7 +147,10 @@ const Register = () => {
                   id="password"
                   type="password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error) setError('');
+                  }}
                   required
                   className="input-field pl-10"
                   placeholder="••••••••"
@@ -139,7 +166,10 @@ const Register = () => {
                   id="confirmPassword"
                   type="password"
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (error) setError('');
+                  }}
                   required
                   className="input-field pl-10"
                   placeholder="••••••••"
@@ -153,7 +183,10 @@ const Register = () => {
               className="btn-primary w-full flex items-center justify-center gap-2"
             >
               {isLoading ? (
-                <span className="animate-spin">⏳</span>
+                <>
+                  <span className="animate-spin">⏳</span>
+                  Creating Account...
+                </>
               ) : (
                 <>
                   <UserPlus className="w-5 h-5" />

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../hooks/useAuth';
-import { LogOut, Users, BookOpen, BarChart3, Clock } from 'lucide-react';
+import { LogOut, Users, BookOpen, BarChart3 } from 'lucide-react';
 
 const AdminDashboard = () => {
   const { user, logout } = useAuth();
@@ -31,9 +31,9 @@ const AdminDashboard = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex justify-between items-center">
+    <div className="page-shell">
+      <header className="page-header">
+        <div className="page-header__inner sm:px-6 lg:px-8 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Admin Dashboard</h1>
             <p className="text-gray-600">Welcome, {user?.name}!</p>
@@ -45,7 +45,7 @@ const AdminDashboard = () => {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+      <main className="page-main sm:px-6 lg:px-8">
         {loading ? (
           <p className="text-gray-500">Loading...</p>
         ) : (
