@@ -139,6 +139,7 @@ This repository includes `render.yaml` for backend deployment.
 2. In Render dashboard, choose `New +` -> `Blueprint`.
 3. Connect your repository and deploy using `render.yaml`.
 4. Backend Python version is pinned using `backend/runtime.txt`.
+    If Render still detects Python 3.14 in logs, add `PYTHON_VERSION=3.11.11` in service environment variables and redeploy.
 5. Set environment variables in Render:
 6. `MONGODB_URL` (Atlas connection string)
 7. `SECRET_KEY` (long random string)
@@ -147,6 +148,13 @@ This repository includes `render.yaml` for backend deployment.
 10. Keep defaults for `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, and `DEBUG` unless needed.
 11. After deploy, copy backend URL (for example `https://academic-quiz-backend.onrender.com`).
 12. Update `frontend/.env.local` with this URL and redeploy/restart frontend.
+
+If deploy logs show MongoDB TLS handshake errors:
+
+1. Confirm Atlas `Network Access` allows Render egress (`0.0.0.0/0` for development).
+2. Confirm Atlas user/password in `MONGODB_URL` are correct.
+3. Verify URL uses `mongodb+srv://` format.
+4. Redeploy after updating env vars.
 
 ## API Documentation
 

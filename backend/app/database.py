@@ -1,6 +1,7 @@
 from motor.motor_asyncio import AsyncIOMotorClient
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from typing import Optional
+import certifi
 from app.config import get_settings
  
 settings = get_settings()
@@ -12,7 +13,12 @@ db: Optional[AsyncIOMotorDatabase] = None
 async def connect_db():
     """Connect to MongoDB on startup."""
     global client, db
-    client = AsyncIOMotorClient(settings.MONGODB_URL)
+    client = AsyncIOMotorClient(
+        settings.MONGODB_URL,
+        tls=True,
+        tlsCAFile=certifi.where(),
+        serverSelectionTimeoutMS=30000,
+    )
     db = client.quizdb
  
     # Create indexes
