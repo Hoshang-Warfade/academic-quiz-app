@@ -1,6 +1,5 @@
 from fastapi import APIRouter, HTTPException, status, Depends
 from typing import List
-from bson import ObjectId
 
 from app.models.quiz import QuizCreate, QuizUpdate, QuizResponse, QuizListResponse, QuizStatus
 from app.models.user import TokenData, UserRole
@@ -14,13 +13,6 @@ from app.database import get_db
 router = APIRouter(prefix="/quizzes", tags=["Quizzes"])
 
 
-# ✅ Helper for ObjectId validation
-def validate_object_id(id: str):
-    if not ObjectId.is_valid(id):
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    return ObjectId(id)
-
-
 # ✅ Admin: Activate / Deactivate Quiz
 @router.patch("/{quiz_id}/status")
 async def update_quiz_status(
@@ -29,10 +21,8 @@ async def update_quiz_status(
     current_user: TokenData = Depends(require_admin),
     db = Depends(get_db)
 ):
-    obj_id = validate_object_id(quiz_id)
-
     result = await db.quizzes.update_one(
-        {"_id": obj_id},
+        {"_id": quiz_id},
         {"$set": {"status": status.value}}
     )
 
@@ -79,8 +69,6 @@ async def get_quiz(
     quiz_id: str,
     current_user: TokenData = Depends(get_current_user)
 ):
-    validate_object_id(quiz_id)
-
     quiz = await get_quiz_by_id(quiz_id)
     if not quiz:
         raise HTTPException(
@@ -161,8 +149,6 @@ async def publish_quiz(
     current_user: TokenData = Depends(get_current_user),
     db = Depends(get_db)
 ):
-    obj_id = validate_object_id(quiz_id)
-
     quiz = await get_quiz_by_id(quiz_id)
     if not quiz:
         raise HTTPException(
@@ -183,7 +169,7 @@ async def publish_quiz(
         )
 
     await db.quizzes.update_one(
-        {"_id": obj_id},
+        {"_id": quiz_id},
         {"$set": {"status": QuizStatus.ACTIVE.value}}
     )
 

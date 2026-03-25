@@ -6,6 +6,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 // Auth Pages
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
+import AdminLogin from './pages/auth/AdminLogin';
 
 // Student Pages
 import StudentDashboard from './pages/student/Dashboard';
@@ -13,6 +14,7 @@ import QuizList from './pages/student/QuizList';
 import AttemptPage from './pages/student/AttemptPage';
 import ResultPage from './pages/student/ResultPage';
 import StudentAnalytics from './pages/student/Analytics';
+import ResultsListPage from './pages/shared/ResultsListPage';
 
 // Teacher Pages
 import TeacherDashboard from './pages/teacher/TeacherDashboard';
@@ -21,6 +23,9 @@ import QuestionManager from './pages/teacher/QuestionManager';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
+import AdminUsers from './pages/admin/AdminUsers';
+import AdminDisputes from './pages/admin/AdminDisputes';
+import AdminQuizzes from './pages/admin/AdminQuizzes';
 
 function App() {
   const isAuthenticated = useSelector(selectIsAuthenticated);
@@ -43,6 +48,7 @@ function App() {
       <Routes>
         {/* Public Routes */}
         <Route path="/login" element={!isAuthenticated ? <Login /> : <Navigate to={getDefaultRoute()} />} />
+        <Route path="/admin/login" element={!isAuthenticated ? <AdminLogin /> : <Navigate to={getDefaultRoute()} />} />
         <Route path="/register" element={!isAuthenticated ? <Register /> : <Navigate to={getDefaultRoute()} />} />
 
         {/* Student Routes */}
@@ -74,6 +80,22 @@ function App() {
           path="/student/result/:resultId"
           element={
             <ProtectedRoute allowedRoles={['student']}>
+              <ResultPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/teacher/results"
+          element={
+            <ProtectedRoute allowedRoles={['teacher', 'admin']}>
+              <ResultsListPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/teacher/result/:resultId"
+          element={
+            <ProtectedRoute allowedRoles={['teacher', 'admin']}>
               <ResultPage />
             </ProtectedRoute>
           }
@@ -119,6 +141,46 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={['admin']}>
               <AdminDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/users"
+          element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <AdminUsers />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/disputes"
+          element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <AdminDisputes />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/results"
+          element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <ResultsListPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/result/:resultId"
+          element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <ResultPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/quizzes"
+          element={
+            <ProtectedRoute allowedRoles={['admin']}>
+              <AdminQuizzes />
             </ProtectedRoute>
           }
         />

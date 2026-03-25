@@ -295,3 +295,67 @@ async def get_student_analytics(student_id: str) -> StudentAnalytics:
         subject_performance=subject_performance,
         recent_results=recent_results
     )
+
+
+async def list_results_for_role(
+    requester_id: str,
+    requester_role: str,
+    quiz_id: Optional[str] = None,
+    student_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+) -> List[dict]:
+    """List results visible to teacher/admin with role-based filtering."""
+    db = get_db()
+    query: Dict = {}
+
+    if requester_role == "teacher":
+        quiz_query: Dict = {"created_by": requester_id}
+        if quiz_id:
+            quiz_query["_id"] = quiz_id
+
+        teacher_quizzes = await db.quizzes.find(quiz_query, {"_id": 1}).to_list(None)
+        allowed_quiz_ids = [quiz["_id"] for quiz in teacher_quizzes]
+        if not allowed_quiz_ids:
+            return []
+
+        query["quiz_id"] = {"$in": allowed_quiz_ids}
+    else:
+        if quiz_id:
+            query["quiz_id"] = quiz_id
+
+    if student_id:
+        query["student_id"] = student_id
+
+    cursor = db.results.find(query).sort("created_at", -1).skip(skip).limit(limit)
+
+    quiz_cache: Dict[str, Optional[dict]] = {}
+    student_cache: Dict[str, Optional[dict]] = {}
+    results: List[dict] = []
+
+    async for result in cursor:
+        qid = result["quiz_id"]
+        sid = result["student_id"]
+
+        if qid not in quiz_cache:
+            quiz_cache[qid] = await get_quiz_by_id(qid)
+        if sid not in student_cache:
+            student_cache[sid] = await get_user_by_id(sid)
+
+        quiz = quiz_cache[qid]
+        student = student_cache[sid]
+
+        results.append({
+            "_id": result["_id"],
+            "quiz_id": result["quiz_id"],
+            "quiz_title": quiz["title"] if quiz else "Unknown",
+            "student_id": result["student_id"],
+            "student_name": student["name"] if student else "Unknown",
+            "attempt_id": result.get("attempt_id"),
+            "total_marks": result["total_marks"],
+            "obtained_marks": result["obtained_marks"],
+            "percentage": result["percentage"],
+            "created_at": result["created_at"],
+        })
+
+    return results

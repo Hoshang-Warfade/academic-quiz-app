@@ -57,6 +57,10 @@ export const attemptApi = createApi({
       query: () => '/results/my',
       providesTags: ['Result'],
     }),
+    getResultsList: builder.query({
+      query: () => '/results/',
+      providesTags: ['Result'],
+    }),
     getResult: builder.query({
       query: (resultId) => `/results/${resultId}`,
       providesTags: (result, error, id) => [{ type: 'Result', id }],
@@ -91,6 +95,7 @@ export const {
   useReportTabSwitchMutation,
   useSubmitAttemptMutation,
   useGetMyResultsQuery,
+  useGetResultsListQuery,
   useGetResultQuery,
   useGetResultByAttemptQuery,
   useGetMyAnalyticsQuery,

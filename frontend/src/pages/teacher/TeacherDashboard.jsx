@@ -37,10 +37,13 @@ const TeacherDashboard = () => {
 
       <main className="page-main sm:px-6 lg:px-8">
         {/* Quick Actions */}
-        <div className="mb-8">
+        <div className="mb-8 flex flex-wrap gap-3">
           <Link to="/teacher/create" className="btn-primary inline-flex items-center gap-2">
             <Plus className="w-5 h-5" />
             Create New Quiz
+          </Link>
+          <Link to="/teacher/results" className="btn-secondary inline-flex items-center gap-2">
+            View Results
           </Link>
         </div>
 

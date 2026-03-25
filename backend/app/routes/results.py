@@ -1,17 +1,45 @@
 from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import Query
 from typing import List
 
 from app.models.result import ResultResponse, ResultSummary, StudentAnalytics
 from app.models.user import TokenData, UserRole
 from app.services.scoring_service import (
     get_result_by_id, get_result_by_attempt, get_student_results,
-    get_student_analytics
+    get_student_analytics, list_results_for_role
 )
 from app.services.quiz_service import get_quiz_by_id
 from app.services.auth_service import get_user_by_id
 from app.middleware.auth_middleware import get_current_user
 
 router = APIRouter()
+
+
+@router.get("/")
+async def list_results(
+    quiz_id: str | None = None,
+    student_id: str | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: TokenData = Depends(get_current_user)
+):
+    """List results visible to teacher/admin users."""
+    if current_user.role not in [UserRole.TEACHER, UserRole.ADMIN]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized"
+        )
+
+    results = await list_results_for_role(
+        requester_id=current_user.user_id,
+        requester_role=current_user.role.value,
+        quiz_id=quiz_id,
+        student_id=student_id,
+        skip=skip,
+        limit=limit,
+    )
+
+    return {"results": results, "count": len(results)}
 
 
 @router.get("/my", response_model=List[ResultSummary])

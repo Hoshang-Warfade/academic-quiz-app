@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Optional, Dict, List
 import uuid
 import random
+from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.database import get_db
 from app.models.attempt import (
@@ -13,9 +14,17 @@ from app.services.quiz_service import get_quiz_by_id
 from app.services.question_service import get_questions_for_attempt
 
 
+def _require_db() -> AsyncIOMotorDatabase:
+    """Return initialized database instance or raise a clear runtime error."""
+    db = get_db()
+    if db is None:
+        raise RuntimeError("Database is not initialized")
+    return db
+
+
 async def start_attempt(quiz_id: str, student_id: str) -> AttemptStartResponse:
     """Start a new quiz attempt."""
-    db = get_db()
+    db = _require_db()
 
     # Check for existing in-progress attempt
     existing = await db.attempts.find_one({
@@ -76,7 +85,7 @@ async def start_attempt(quiz_id: str, student_id: str) -> AttemptStartResponse:
 
 async def resume_attempt(attempt_id: str, student_id: str) -> AttemptResumeResponse:
     """Resume an in-progress attempt."""
-    db = get_db()
+    db = _require_db()
 
     attempt = await db.attempts.find_one({
         "_id": attempt_id,
@@ -118,7 +127,7 @@ async def resume_attempt(attempt_id: str, student_id: str) -> AttemptResumeRespo
 
 async def get_attempt_by_id(attempt_id: str) -> Optional[dict]:
     """Get attempt by ID."""
-    db = get_db()
+    db = _require_db()
     return await db.attempts.find_one({"_id": attempt_id})
 
 
@@ -130,7 +139,7 @@ async def save_answer(
     time_taken: int = 0
 ) -> bool:
     """Save/update an answer for a question."""
-    db = get_db()
+    db = _require_db()
 
     # Verify attempt ownership and status
     attempt = await db.attempts.find_one({
@@ -161,7 +170,7 @@ async def save_answer(
 
 async def update_question_index(attempt_id: str, student_id: str, index: int) -> bool:
     """Update current question index."""
-    db = get_db()
+    db = _require_db()
 
     result = await db.attempts.update_one(
         {"_id": attempt_id, "student_id": student_id, "status": AttemptStatus.IN_PROGRESS.value},
@@ -173,7 +182,7 @@ async def update_question_index(attempt_id: str, student_id: str, index: int) ->
 
 async def record_tab_switch(attempt_id: str, student_id: str) -> int:
     """Record a tab switch and return total count."""
-    db = get_db()
+    db = _require_db()
 
     result = await db.attempts.find_one_and_update(
         {"_id": attempt_id, "student_id": student_id, "status": AttemptStatus.IN_PROGRESS.value},
@@ -186,7 +195,7 @@ async def record_tab_switch(attempt_id: str, student_id: str) -> int:
 
 async def submit_attempt(attempt_id: str, student_id: str, final_answers: Optional[Dict[str, str]] = None) -> dict:
     """Submit an attempt and calculate results."""
-    db = get_db()
+    db = _require_db()
 
     attempt = await db.attempts.find_one({
         "_id": attempt_id,
@@ -223,7 +232,7 @@ async def submit_attempt(attempt_id: str, student_id: str, final_answers: Option
 
 async def get_student_attempts(student_id: str, quiz_id: Optional[str] = None) -> List[dict]:
     """Get all attempts by a student."""
-    db = get_db()
+    db = _require_db()
 
     query = {"student_id": student_id}
     if quiz_id:
@@ -238,7 +247,7 @@ async def get_student_attempts(student_id: str, quiz_id: Optional[str] = None) -
 
 async def get_in_progress_attempt(student_id: str, quiz_id: str) -> Optional[dict]:
     """Get in-progress attempt for a student on a quiz."""
-    db = get_db()
+    db = _require_db()
     return await db.attempts.find_one({
         "student_id": student_id,
         "quiz_id": quiz_id,

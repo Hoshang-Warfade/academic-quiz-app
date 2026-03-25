@@ -40,14 +40,17 @@ const ResultPage = () => {
   };
 
   const grade = getGrade(result.percentage);
+  const role = user?.role;
+  const backPath = role === 'admin' ? '/admin/results' : role === 'teacher' ? '/teacher/results' : '/student';
+  const backLabel = role === 'admin' || role === 'teacher' ? 'Back to Results' : 'Back to Dashboard';
 
   return (
     <div className="page-shell">
       <header className="page-header">
         <div className="page-header__inner max-w-4xl">
-          <Link to="/student" className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-2">
+          <Link to={backPath} className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-2">
             <ArrowLeft className="w-4 h-4" />
-            Back to Dashboard
+            {backLabel}
           </Link>
           <h1 className="text-2xl font-bold text-gray-900">Quiz Result</h1>
           <p className="text-gray-600">{result.quiz_title}</p>

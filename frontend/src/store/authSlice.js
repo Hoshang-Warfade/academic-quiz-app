@@ -3,11 +3,19 @@ import { createSlice } from '@reduxjs/toolkit';
 const getInitialState = () => {
   const token = localStorage.getItem('token');
   const user = localStorage.getItem('user');
+  const normalizedToken = token && token !== 'undefined' && token !== 'null' ? token : null;
+  let parsedUser = null;
+
+  try {
+    parsedUser = user ? JSON.parse(user) : null;
+  } catch {
+    parsedUser = null;
+  }
 
   return {
-    token: token || null,
-    user: user ? JSON.parse(user) : null,
-    isAuthenticated: !!token,
+    token: normalizedToken,
+    user: parsedUser,
+    isAuthenticated: !!normalizedToken && !!parsedUser,
   };
 };
 

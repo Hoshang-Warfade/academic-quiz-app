@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useRegisterMutation } from '../../api/authApi';
 import { UserPlus, Mail, Lock, User, AlertCircle, CheckCircle } from 'lucide-react';
 
+const MAX_PASSWORD_LENGTH = 72;
+
 const Register = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -42,6 +44,18 @@ const Register = () => {
       return;
     }
 
+    // Check byte length (some characters take more than 1 byte in UTF-8)
+    const passwordBytes = new TextEncoder().encode(password).length;
+    if (passwordBytes > MAX_PASSWORD_LENGTH) {
+      setError('Password is too long. Please use a shorter password (max 72 bytes).');
+      return;
+    }
+
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      setError('Password is too long. Use up to 72 characters.');
+      return;
+    }
+
     try {
       await register({
         name: name.trim(),
@@ -58,7 +72,7 @@ const Register = () => {
 
   if (success) {
     return (
-      <div className="page-shell flex items-center justify-center bg-gradient-to-br from-green-50 to-emerald-100">
+      <div className="page-shell flex items-center justify-center bg-linear-to-br from-green-50 to-emerald-100">
         <div className="card text-center">
           <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
           <h2 className="text-2xl font-bold text-gray-900 mb-2">Registration Successful!</h2>
@@ -69,7 +83,7 @@ const Register = () => {
   }
 
   return (
-    <div className="page-shell flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="page-shell flex items-center justify-center bg-linear-to-br from-slate-50 via-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full">
         <div className="card shadow-xl border-indigo-100">
           <div className="text-center mb-8">
@@ -90,8 +104,10 @@ const Register = () => {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label htmlFor="name" className="label">Full Name</label>
-              <div className="relative">
-                <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <div className="input-with-icon-wrapper">
+                <span className="input-with-icon-gutter">
+                  <User className="w-5 h-5" />
+                </span>
                 <input
                   id="name"
                   type="text"
@@ -101,16 +117,18 @@ const Register = () => {
                     if (error) setError('');
                   }}
                   required
-                  className="input-field pl-10"
-                  placeholder="John Doe"
+                  className="input-field input-with-icon"
+                  placeholder={name ? '' : 'John Doe'}
                 />
               </div>
             </div>
 
             <div>
               <label htmlFor="email" className="label">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <div className="input-with-icon-wrapper">
+                <span className="input-with-icon-gutter">
+                  <Mail className="w-5 h-5" />
+                </span>
                 <input
                   id="email"
                   type="email"
@@ -120,8 +138,8 @@ const Register = () => {
                     if (error) setError('');
                   }}
                   required
-                  className="input-field pl-10"
-                  placeholder="you@example.com"
+                  className="input-field input-with-icon"
+                  placeholder={email ? '' : 'you@example.com'}
                 />
               </div>
             </div>
@@ -141,8 +159,10 @@ const Register = () => {
 
             <div>
               <label htmlFor="password" className="label">Password</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <div className="input-with-icon-wrapper">
+                <span className="input-with-icon-gutter">
+                  <Lock className="w-5 h-5" />
+                </span>
                 <input
                   id="password"
                   type="password"
@@ -152,16 +172,20 @@ const Register = () => {
                     if (error) setError('');
                   }}
                   required
-                  className="input-field pl-10"
-                  placeholder="••••••••"
+                  maxLength={72}
+                  className="input-field input-with-icon"
+                  placeholder={password ? '' : '••••••••'}
                 />
               </div>
+              <p className="mt-1 text-xs text-gray-500">Password must be 6 to 72 characters.</p>
             </div>
 
             <div>
               <label htmlFor="confirmPassword" className="label">Confirm Password</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <div className="input-with-icon-wrapper">
+                <span className="input-with-icon-gutter">
+                  <Lock className="w-5 h-5" />
+                </span>
                 <input
                   id="confirmPassword"
                   type="password"
@@ -171,8 +195,9 @@ const Register = () => {
                     if (error) setError('');
                   }}
                   required
-                  className="input-field pl-10"
-                  placeholder="••••••••"
+                  maxLength={72}
+                  className="input-field input-with-icon"
+                  placeholder={confirmPassword ? '' : '••••••••'}
                 />
               </div>
             </div>

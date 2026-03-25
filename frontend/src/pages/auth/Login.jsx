@@ -17,6 +17,9 @@ const Login = () => {
       return 'Unable to reach server at http://localhost:8000. Start backend and try again.';
     }
     if (typeof err?.data?.detail === 'string') {
+      if (err.data.detail.includes('at most 72 characters')) {
+        return 'Password is too long. Use up to 72 characters.';
+      }
       return err.data.detail;
     }
     return 'Login failed. Please try again.';
@@ -35,7 +38,7 @@ const Login = () => {
   };
 
   return (
-    <div className="page-shell flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
+    <div className="page-shell flex items-center justify-center bg-linear-to-br from-slate-50 via-blue-50 to-indigo-100 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-md w-full">
         <div className="card shadow-xl border-indigo-100">
           <div className="text-center mb-8">
@@ -56,8 +59,10 @@ const Login = () => {
           <form onSubmit={handleSubmit} className="space-y-6">
             <div>
               <label htmlFor="email" className="label">Email Address</label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <div className="input-with-icon-wrapper">
+                <span className="input-with-icon-gutter">
+                  <Mail className="w-5 h-5" />
+                </span>
                 <input
                   id="email"
                   type="email"
@@ -67,16 +72,18 @@ const Login = () => {
                     if (error) setError('');
                   }}
                   required
-                  className="input-field pl-10"
-                  placeholder="you@example.com"
+                  className="input-field input-with-icon"
+                  placeholder={email ? '' : 'you@example.com'}
                 />
               </div>
             </div>
 
             <div>
               <label htmlFor="password" className="label">Password</label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+              <div className="input-with-icon-wrapper">
+                <span className="input-with-icon-gutter">
+                  <Lock className="w-5 h-5" />
+                </span>
                 <input
                   id="password"
                   type="password"
@@ -86,10 +93,12 @@ const Login = () => {
                     if (error) setError('');
                   }}
                   required
-                  className="input-field pl-10"
-                  placeholder="••••••••"
+                  maxLength={72}
+                  className="input-field input-with-icon"
+                  placeholder={password ? '' : '••••••••'}
                 />
               </div>
+              <p className="mt-1 text-xs text-gray-500">Password must be 6 to 72 characters.</p>
             </div>
 
             <button
@@ -116,6 +125,12 @@ const Login = () => {
               Don't have an account?{' '}
               <Link to="/register" className="text-blue-600 hover:text-blue-700 font-medium">
                 Sign up
+              </Link>
+            </p>
+            <p className="mt-2 text-gray-600">
+              Admin?{' '}
+              <Link to="/admin/login" className="text-blue-600 hover:text-blue-700 font-medium">
+                Use admin login
               </Link>
             </p>
           </div>

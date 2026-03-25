@@ -1,5 +1,3 @@
-print("ADMIN ROUTES LOADED")
-
 from fastapi import APIRouter, HTTPException, status, Depends, Query
 from typing import List, Optional
 from datetime import datetime

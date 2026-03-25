@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { LogOut, Users, BookOpen, BarChart3 } from 'lucide-react';
 
@@ -120,21 +121,26 @@ const AdminDashboard = () => {
             {/* Quick Actions */}
             <div className="card">
               <h2 className="text-xl font-bold mb-4">Admin Actions</h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <h3 className="font-medium mb-2">User Management</h3>
                   <p className="text-sm text-gray-500 mb-3">View and manage all users</p>
-                  <button className="btn-secondary text-sm">View Users</button>
+                  <Link to="/admin/users" className="btn-secondary text-sm inline-block">View Users</Link>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <h3 className="font-medium mb-2">Quiz Management</h3>
                   <p className="text-sm text-gray-500 mb-3">Schedule and manage quizzes</p>
-                  <button className="btn-secondary text-sm">Manage Quizzes</button>
+                  <Link to="/admin/quizzes" className="btn-secondary text-sm inline-block">Manage Quizzes</Link>
                 </div>
                 <div className="p-4 bg-gray-50 rounded-lg">
                   <h3 className="font-medium mb-2">Dispute Review</h3>
                   <p className="text-sm text-gray-500 mb-3">Review disputed questions</p>
-                  <button className="btn-secondary text-sm">View Disputes</button>
+                  <Link to="/admin/disputes" className="btn-secondary text-sm inline-block">View Disputes</Link>
+                </div>
+                <div className="p-4 bg-gray-50 rounded-lg">
+                  <h3 className="font-medium mb-2">Results Review</h3>
+                  <p className="text-sm text-gray-500 mb-3">View quiz results by student</p>
+                  <Link to="/admin/results" className="btn-secondary text-sm inline-block">View Results</Link>
                 </div>
               </div>
             </div>

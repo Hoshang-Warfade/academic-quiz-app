@@ -18,7 +18,7 @@ export const quizApi = createApi({
   endpoints: (builder) => ({
     // Quiz endpoints
     getQuizzes: builder.query({
-      query: () => '/quizzes',
+      query: () => '/quizzes/',
       providesTags: ['Quiz'],
     }),
     getMyQuizzes: builder.query({
@@ -58,6 +58,13 @@ export const quizApi = createApi({
         method: 'POST',
       }),
       invalidatesTags: (result, error, id) => [{ type: 'Quiz', id }, 'Quiz'],
+    }),
+    updateQuizStatus: builder.mutation({
+      query: ({ id, status }) => ({
+        url: `/quizzes/${id}/status?status=${status}`,
+        method: 'PATCH',
+      }),
+      invalidatesTags: (result, error, { id }) => [{ type: 'Quiz', id }, 'Quiz'],
     }),
 
     // Question endpoints
@@ -111,6 +118,7 @@ export const {
   useUpdateQuizMutation,
   useDeleteQuizMutation,
   usePublishQuizMutation,
+  useUpdateQuizStatusMutation,
   useGetQuestionsQuery,
   useCreateQuestionMutation,
   useUpdateQuestionMutation,

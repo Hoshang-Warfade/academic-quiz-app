@@ -121,6 +121,32 @@ cp .env.example .env.local
 npm run dev
 ```
 
+### Configure Frontend For Remote Backend
+
+Create `frontend/.env.local` and set the backend URL:
+
+```bash
+VITE_API_BASE_URL=https://your-render-service.onrender.com
+```
+
+Restart frontend after changing this value.
+
+### Deploy Backend To Render
+
+This repository includes `render.yaml` for backend deployment.
+
+1. Push repository to GitHub.
+2. In Render dashboard, choose `New +` -> `Blueprint`.
+3. Connect your repository and deploy using `render.yaml`.
+4. Set environment variables in Render:
+5. `MONGODB_URL` (Atlas connection string)
+6. `SECRET_KEY` (long random string)
+7. `FRONTEND_URL` (your frontend origin, for CORS)
+8. `CORS_ORIGINS` (comma-separated list of allowed frontend origins, no spaces)
+9. Keep defaults for `ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, and `DEBUG` unless needed.
+10. After deploy, copy backend URL (for example `https://academic-quiz-backend.onrender.com`).
+11. Update `frontend/.env.local` with this URL and redeploy/restart frontend.
+
 ## API Documentation
 
 Once the backend is running, visit:

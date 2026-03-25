@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import {
@@ -43,9 +43,12 @@ const AttemptPage = () => {
 
   const [isStarting, setIsStarting] = useState(true);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const initAttemptStartedRef = useRef(false);
 
   const { data: quiz } = useGetQuizQuery(quizId);
-  const { data: attemptStatus } = useCheckAttemptQuery(quizId);
+  const { data: attemptStatus, isLoading: isCheckingAttempt } = useCheckAttemptQuery(quizId, {
+    skip: !quizId,
+  });
   const [startAttemptMutation] = useStartAttemptMutation();
   const [submitAttemptMutation, { isLoading: isSubmitting }] = useSubmitAttemptMutation();
 
@@ -70,8 +73,7 @@ const AttemptPage = () => {
   useEffect(() => {
     const initAttempt = async () => {
       try {
-        if (attemptStatus?.has_in_progress) {
-          // Resume existing attempt
+        const resumeExistingAttempt = async () => {
           const response = await fetch(
             `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'}/attempts/resume/${quizId}`,
             {
@@ -80,6 +82,12 @@ const AttemptPage = () => {
               },
             }
           );
+
+          if (!response.ok) {
+            const payload = await response.json().catch(() => ({}));
+            throw new Error(payload?.detail || 'Failed to resume attempt');
+          }
+
           const data = await response.json();
           dispatch(resumeAttempt({
             attempt_id: data.attempt_id,
@@ -89,16 +97,28 @@ const AttemptPage = () => {
             current_question_index: data.current_question_index,
             answers: data.answers,
           }));
+        };
+
+        if (attemptStatus?.has_in_progress) {
+          await resumeExistingAttempt();
         } else {
-          // Start new attempt
-          const result = await startAttemptMutation(quizId).unwrap();
-          dispatch(startAttempt({
-            attempt_id: result.attempt_id,
-            quiz_id: quizId,
-            questions: result.questions,
-            time_per_question: result.time_per_question,
-            started_at: result.started_at,
-          }));
+          try {
+            const result = await startAttemptMutation(quizId).unwrap();
+            dispatch(startAttempt({
+              attempt_id: result.attempt_id,
+              quiz_id: quizId,
+              questions: result.questions,
+              time_per_question: result.time_per_question,
+              started_at: result.started_at,
+            }));
+          } catch (startError) {
+            const detail = String(startError?.data?.detail || '').toLowerCase();
+            if (detail.includes('in-progress')) {
+              await resumeExistingAttempt();
+            } else {
+              throw startError;
+            }
+          }
         }
       } catch (error) {
         console.error('Failed to initialize attempt:', error);
@@ -108,14 +128,15 @@ const AttemptPage = () => {
       }
     };
 
-    if (quizId) {
+    if (quizId && !isCheckingAttempt && !initAttemptStartedRef.current) {
+      initAttemptStartedRef.current = true;
       initAttempt();
     }
 
     return () => {
       dispatch(clearAttempt());
     };
-  }, [quizId, attemptStatus?.has_in_progress, dispatch, navigate, startAttemptMutation]);
+  }, [quizId, attemptStatus?.has_in_progress, isCheckingAttempt, dispatch, navigate, startAttemptMutation]);
 
   const handleAnswerSelect = (answer) => {
     if (currentQuestion) {

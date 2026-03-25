@@ -1,6 +1,9 @@
+import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
 import { useGetQuizzesQuery } from '../../api/quizApi';
 import { useCheckAttemptQuery } from '../../api/attemptApi';
+import { logout } from '../../store/authSlice';
 import { ArrowLeft, Clock, CheckCircle, PlayCircle, BookOpen } from 'lucide-react';
 
 const QuizCard = ({ quiz }) => {
@@ -62,7 +65,16 @@ const QuizCard = ({ quiz }) => {
 };
 
 const QuizList = () => {
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
   const { data: quizzes, isLoading, error } = useGetQuizzesQuery();
+
+  useEffect(() => {
+    if (error?.status === 401) {
+      dispatch(logout());
+      navigate('/login', { replace: true });
+    }
+  }, [error, dispatch, navigate]);
 
   return (
     <div className="page-shell">

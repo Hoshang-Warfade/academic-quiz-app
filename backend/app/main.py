@@ -1,5 +1,3 @@
-print("ADMIN ROUTES LOADED")
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
@@ -12,6 +10,7 @@ from app.routes import (
 )
 
 settings = get_settings()
+allowed_origins = settings.get_allowed_origins()
 
 
 @asynccontextmanager
@@ -34,7 +33,7 @@ app = FastAPI(
 #  CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL, "http://localhost:5173"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -44,7 +43,7 @@ app.add_middleware(
 #  INCLUDE ROUTERS (AFTER app creation)
 app.include_router(auth.router, prefix="/auth", tags=["Authentication"])
 app.include_router(users.router, prefix="/users", tags=["Users"])
-app.include_router(quizzes.router, prefix="/quizzes", tags=["Quizzes"])
+app.include_router(quizzes.router)
 app.include_router(questions.router, prefix="/questions", tags=["Questions"])
 app.include_router(attempts.router, prefix="/attempts", tags=["Attempts"])
 app.include_router(results.router, prefix="/results", tags=["Results"])

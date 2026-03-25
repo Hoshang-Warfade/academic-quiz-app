@@ -1,4 +1,4 @@
-from passlib.context import CryptContext
+import bcrypt
 from datetime import datetime
 from typing import Optional
 import uuid
@@ -7,17 +7,35 @@ from app.database import get_db
 from app.models.user import UserCreate, UserInDB, UserResponse, UserRole
 from app.middleware.auth_middleware import create_access_token
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+MIN_PASSWORD_LENGTH = 6
+MAX_PASSWORD_BYTES = 72
+
+
+def _password_too_long(password: str) -> bool:
+    return len(password.encode("utf-8")) > MAX_PASSWORD_BYTES
 
 
 def hash_password(password: str) -> str:
     """Hash a password."""
-    return pwd_context.hash(password)
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError("Password must be at least 6 characters")
+    if _password_too_long(password):
+        raise ValueError("Password must be at most 72 characters")
+    try:
+        hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt())
+        return hashed.decode("utf-8")
+    except Exception as e:
+        raise ValueError(f"Password validation error: {str(e)}")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a password against its hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    if _password_too_long(plain_password):
+        return False
+    try:
+        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    except Exception:
+        return False
 
 
 async def get_user_by_email(email: str) -> Optional[dict]:
