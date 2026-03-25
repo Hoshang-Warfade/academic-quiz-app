@@ -65,9 +65,9 @@ const QuizList = () => {
   const { data: quizzes, isLoading, error } = useGetQuizzesQuery();
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8">
+    <div className="page-shell">
+      <header className="page-header">
+        <div className="page-header__inner sm:px-6 lg:px-8">
           <Link to="/student" className="flex items-center gap-2 text-gray-600 hover:text-gray-900 mb-2">
             <ArrowLeft className="w-4 h-4" />
             Back to Dashboard
@@ -76,7 +76,7 @@ const QuizList = () => {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+      <main className="page-main sm:px-6 lg:px-8">
         {isLoading ? (
           <div className="text-center py-12">
             <p className="text-gray-500">Loading quizzes...</p>

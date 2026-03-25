@@ -168,7 +168,7 @@ const AttemptPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="page-shell">
       {/* Tab Switch Warning */}
       {showWarning && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -216,8 +216,8 @@ const AttemptPage = () => {
       )}
 
       {/* Header */}
-      <header className="bg-white shadow-sm sticky top-0 z-10">
-        <div className="max-w-4xl mx-auto px-4 py-4">
+      <header className="page-header sticky top-0 z-10">
+        <div className="page-header__inner max-w-4xl">
           <div className="flex items-center justify-between mb-4">
             <h1 className="text-xl font-bold">{quiz?.title}</h1>
             <Timer time={timeRemaining} isWarning={timeRemaining <= 10} />
@@ -227,7 +227,7 @@ const AttemptPage = () => {
       </header>
 
       {/* Question */}
-      <main className="max-w-4xl mx-auto px-4 py-8">
+      <main className="page-main max-w-4xl">
         <QuestionCard
           question={currentQuestion}
           selectedAnswer={answers[currentQuestion._id]}

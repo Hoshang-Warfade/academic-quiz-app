@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useGetMyQuizzesQuery } from '../../api/quizApi';
 import { useAuth } from '../../hooks/useAuth';
-import { Plus, BookOpen, LogOut, Edit, Trash2, Eye, Upload } from 'lucide-react';
+import { Plus, BookOpen, LogOut, Edit } from 'lucide-react';
 
 const TeacherDashboard = () => {
   const { user, logout } = useAuth();
@@ -21,9 +21,9 @@ const TeacherDashboard = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8 flex justify-between items-center">
+    <div className="page-shell">
+      <header className="page-header">
+        <div className="page-header__inner sm:px-6 lg:px-8 flex justify-between items-center">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Teacher Dashboard</h1>
             <p className="text-gray-600">Welcome, {user?.name}!</p>
@@ -35,7 +35,7 @@ const TeacherDashboard = () => {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-8 sm:px-6 lg:px-8">
+      <main className="page-main sm:px-6 lg:px-8">
         {/* Quick Actions */}
         <div className="mb-8">
           <Link to="/teacher/create" className="btn-primary inline-flex items-center gap-2">
