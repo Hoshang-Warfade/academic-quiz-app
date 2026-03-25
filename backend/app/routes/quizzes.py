@@ -1,5 +1,6 @@
-from fastapi import APIRouter, HTTPException, status, Depends, Query
+from fastapi import APIRouter, HTTPException, status, Depends
 from typing import List
+from bson import ObjectId
 
 from app.models.quiz import QuizCreate, QuizUpdate, QuizResponse, QuizListResponse, QuizStatus
 from app.models.user import TokenData, UserRole
@@ -8,52 +9,78 @@ from app.services.quiz_service import (
     get_active_quizzes, get_all_quizzes, update_quiz, delete_quiz
 )
 from app.middleware.auth_middleware import get_current_user, require_teacher, require_admin
+from app.database import get_db
 
-router = APIRouter()
+router = APIRouter(prefix="/quizzes", tags=["Quizzes"])
 
 
+# ✅ Helper for ObjectId validation
+def validate_object_id(id: str):
+    if not ObjectId.is_valid(id):
+        raise HTTPException(status_code=400, detail="Invalid ID format")
+    return ObjectId(id)
+
+
+# ✅ Admin: Activate / Deactivate Quiz
+@router.patch("/{quiz_id}/status")
+async def update_quiz_status(
+    quiz_id: str,
+    status: QuizStatus,
+    current_user: TokenData = Depends(require_admin),
+    db = Depends(get_db)
+):
+    obj_id = validate_object_id(quiz_id)
+
+    result = await db.quizzes.update_one(
+        {"_id": obj_id},
+        {"$set": {"status": status.value}}
+    )
+
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="Quiz not found")
+
+    return {"message": "Quiz status updated"}
+
+
+# ✅ Create Quiz
 @router.post("/", response_model=QuizResponse, status_code=status.HTTP_201_CREATED)
 async def create_new_quiz(
     quiz_data: QuizCreate,
     current_user: TokenData = Depends(require_teacher)
 ):
-    """Create a new quiz (teacher/admin only)."""
     quiz = await create_quiz(quiz_data, current_user.user_id)
     return quiz
 
 
+# ✅ List Quizzes (role-based)
 @router.get("/", response_model=List[QuizListResponse])
 async def list_quizzes(
     current_user: TokenData = Depends(get_current_user)
 ):
-    """
-    List quizzes based on user role:
-    - Student: active/scheduled quizzes
-    - Teacher: own quizzes
-    - Admin: all quizzes
-    """
     if current_user.role == UserRole.ADMIN:
         return await get_all_quizzes()
     elif current_user.role == UserRole.TEACHER:
         return await get_quizzes_by_teacher(current_user.user_id)
-    else:  # Student
+    else:
         return await get_active_quizzes()
 
 
+# ✅ Teacher's own quizzes
 @router.get("/my", response_model=List[QuizListResponse])
 async def list_my_quizzes(
     current_user: TokenData = Depends(require_teacher)
 ):
-    """Get quizzes created by current teacher."""
     return await get_quizzes_by_teacher(current_user.user_id)
 
 
+# ✅ Get single quiz
 @router.get("/{quiz_id}", response_model=QuizResponse)
 async def get_quiz(
     quiz_id: str,
     current_user: TokenData = Depends(get_current_user)
 ):
-    """Get quiz details."""
+    validate_object_id(quiz_id)
+
     quiz = await get_quiz_by_id(quiz_id)
     if not quiz:
         raise HTTPException(
@@ -78,13 +105,16 @@ async def get_quiz(
     )
 
 
+# ✅ Update quiz
 @router.patch("/{quiz_id}", response_model=QuizResponse)
 async def update_quiz_endpoint(
     quiz_id: str,
     update_data: QuizUpdate,
-    current_user: TokenData = Depends(require_teacher)
+    current_user: TokenData = Depends(get_current_user)
 ):
-    """Update a quiz (owner/admin only)."""
+    if current_user.role not in [UserRole.ADMIN, UserRole.TEACHER]:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
     try:
         quiz = await update_quiz(quiz_id, update_data, current_user.user_id)
         if not quiz:
@@ -100,12 +130,15 @@ async def update_quiz_endpoint(
         )
 
 
+# ✅ Delete quiz
 @router.delete("/{quiz_id}")
 async def delete_quiz_endpoint(
     quiz_id: str,
-    current_user: TokenData = Depends(require_teacher)
+    current_user: TokenData = Depends(get_current_user)
 ):
-    """Delete a quiz (owner/admin only)."""
+    if current_user.role not in [UserRole.ADMIN, UserRole.TEACHER]:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
     try:
         success = await delete_quiz(quiz_id, current_user.user_id)
         if not success:
@@ -121,14 +154,14 @@ async def delete_quiz_endpoint(
         )
 
 
+# ✅ Publish quiz
 @router.post("/{quiz_id}/publish")
 async def publish_quiz(
     quiz_id: str,
-    current_user: TokenData = Depends(require_teacher)
+    current_user: TokenData = Depends(get_current_user),
+    db = Depends(get_db)
 ):
-    """Publish a quiz (change status to active)."""
-    from app.database import get_db
-    db = get_db()
+    obj_id = validate_object_id(quiz_id)
 
     quiz = await get_quiz_by_id(quiz_id)
     if not quiz:
@@ -143,7 +176,6 @@ async def publish_quiz(
             detail="Not authorized"
         )
 
-    # Check if quiz has questions
     if quiz.get("question_count", 0) == 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -151,7 +183,7 @@ async def publish_quiz(
         )
 
     await db.quizzes.update_one(
-        {"_id": quiz_id},
+        {"_id": obj_id},
         {"$set": {"status": QuizStatus.ACTIVE.value}}
     )
 
