@@ -1,10 +1,12 @@
 from motor.motor_asyncio import AsyncIOMotorClient
+from motor.motor_asyncio import AsyncIOMotorDatabase
+from typing import Optional
 from app.config import get_settings
  
 settings = get_settings()
  
-client: AsyncIOMotorClient = None
-db = None
+client: Optional[AsyncIOMotorClient] = None
+db: Optional[AsyncIOMotorDatabase] = None
  
  
 async def connect_db():
@@ -29,28 +31,32 @@ async def close_db():
  
 async def create_indexes():
     """Create database indexes for performance."""
+    database = get_db()
+
     # Users - unique email
-    await db.users.create_index("email", unique=True)
+    await database.users.create_index("email", unique=True)
  
     # Quizzes - by creator
-    await db.quizzes.create_index("created_by")
+    await database.quizzes.create_index("created_by")
  
     # Questions - by quiz
-    await db.questions.create_index("quiz_id")
+    await database.questions.create_index("quiz_id")
  
     # Attempts - compound index for student+quiz
-    await db.attempts.create_index([("student_id", 1), ("quiz_id", 1)])
+    await database.attempts.create_index([("student_id", 1), ("quiz_id", 1)])
  
     # Results - by student
-    await db.results.create_index("student_id")
+    await database.results.create_index("student_id")
  
     # Votes - unique vote per student per question
-    await db.votes.create_index(
+    await database.votes.create_index(
         [("question_id", 1), ("student_id", 1)],
         unique=True
     )
  
  
-def get_db():
+def get_db() -> AsyncIOMotorDatabase:
     """Get database instance."""
+    if db is None:
+        raise RuntimeError("Database is not initialized")
     return db
