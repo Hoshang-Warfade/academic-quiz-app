@@ -2,14 +2,16 @@ import { Link } from 'react-router-dom';
 import { useGetMyQuizzesQuery, useDeleteQuizMutation } from '../../api/quizApi';
 import { useAuth } from '../../hooks/useAuth';
 import { useState } from 'react';
-import { Plus, BookOpen, LogOut, Edit, Trash2, Settings, AlertTriangle } from 'lucide-react';
+import { Plus, BookOpen, LogOut, Edit, Trash2, Settings, AlertTriangle, Users } from 'lucide-react';
 import NotificationBell from '../../components/NotificationBell';
+import QuizAssignment from '../../components/QuizAssignment';
 
 const TeacherDashboard = () => {
   const { user, logout } = useAuth();
   const { data: quizzes, isLoading } = useGetMyQuizzesQuery();
   const [deleteQuiz] = useDeleteQuizMutation();
   const [deleteConfirmDialog, setDeleteConfirmDialog] = useState({ isOpen: false, id: null });
+  const [assignmentQuizId, setAssignmentQuizId] = useState(null);
 
   const handleDelete = (id) => {
     setDeleteConfirmDialog({ isOpen: true, id });
@@ -118,6 +120,13 @@ const TeacherDashboard = () => {
                           >
                             <Edit className="w-4 h-4" />
                           </Link>
+                          <button
+                            onClick={() => setAssignmentQuizId(quiz._id)}
+                            className="p-2 text-green-600 hover:bg-green-50 rounded"
+                            title="Assign Students"
+                          >
+                            <Users className="w-4 h-4" />
+                          </button>
                           <Link
                             to={`/teacher/quiz/${quiz._id}/edit`}
                             className="p-2 text-gray-600 hover:bg-gray-200 rounded"
@@ -180,6 +189,14 @@ const TeacherDashboard = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Assign Students Modal */}
+      {assignmentQuizId && (
+        <QuizAssignment 
+          quizId={assignmentQuizId} 
+          onClose={() => setAssignmentQuizId(null)} 
+        />
       )}
     </div>
   );

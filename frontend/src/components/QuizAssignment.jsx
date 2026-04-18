@@ -1,19 +1,27 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGetAvailableStudentsQuery, useAssignStudentsMutation } from '../api/quizApi';
 import { X, Users, Check, AlertCircle } from 'lucide-react';
 
-const QuizAssignment = ({ onClose }) => {
-  const { quizId } = useParams();
+const QuizAssignment = ({ quizId: propQuizId, onClose }) => {
+  const { quizId: paramQuizId } = useParams();
+  const quizId = propQuizId || paramQuizId;
   const navigate = useNavigate();
-  const { data: studentData, isLoading: isLoadingStudents } = useGetAvailableStudentsQuery(quizId);
+  const { data: studentData, isLoading: isLoadingStudents } = useGetAvailableStudentsQuery(quizId, { skip: !quizId });
   const [assignStudents, { isLoading: isAssigning }] = useAssignStudentsMutation();
 
-  const [isPublic, setIsPublic] = useState(() => studentData?.is_public ?? true);
-  const [selectedStudents, setSelectedStudents] = useState(() => studentData?.assigned_to ?? []);
+  const [isPublic, setIsPublic] = useState(true);
+  const [selectedStudents, setSelectedStudents] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  useEffect(() => {
+    if (studentData) {
+      setIsPublic(studentData.is_public ?? true);
+      setSelectedStudents(studentData.assigned_to ?? []);
+    }
+  }, [studentData]);
 
   const filteredStudents = studentData?.available_students?.filter(s =>
     s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
