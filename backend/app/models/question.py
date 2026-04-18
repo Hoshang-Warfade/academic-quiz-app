@@ -16,24 +16,16 @@ class Difficulty(str, Enum):
 
 
 class QuestionBase(BaseModel):
-    text: str = Field(..., min_length=5, max_length=1000)
-    type: QuestionType
-    options: Optional[List[str]] = None
-    correct_answer: str
+    text: str = Field(default="", max_length=1000)
+    type: str = Field(default="mcq")  # Fallback
+    options: Optional[List[str]] = []
+    correct_answer: str = Field(default="")
     marks: int = Field(default=1, ge=1, le=10)
     difficulty: Difficulty = Difficulty.MEDIUM
+    description: Optional[str] = None
+    explanation: Optional[str] = None
 
-    @field_validator('options')
-    @classmethod
-    def validate_options(cls, v, info):
-        if info.data.get('type') == QuestionType.MCQ:
-            if not v or len(v) < 2:
-                raise ValueError('MCQ must have at least 2 options')
-            if len(v) > 6:
-                raise ValueError('MCQ cannot have more than 6 options')
-        elif info.data.get('type') == QuestionType.TRUE_FALSE:
-            v = ['True', 'False']
-        return v
+
 
 
 class QuestionCreate(QuestionBase):
@@ -41,7 +33,8 @@ class QuestionCreate(QuestionBase):
 
 
 class QuestionUpdate(BaseModel):
-    text: Optional[str] = Field(None, min_length=5, max_length=1000)
+    text: Optional[str] = Field(None, max_length=1000)
+    type: Optional[str] = None
     options: Optional[List[str]] = None
     correct_answer: Optional[str] = None
     marks: Optional[int] = Field(None, ge=1, le=10)
@@ -53,6 +46,10 @@ class QuestionInDB(QuestionBase):
     quiz_id: str
     vote_count: int = 0
     is_disputed: bool = False
+    is_discarded: bool = False
+    is_bonus: bool = False
+    is_published: bool = False
+    marked_for_deletion: bool = False
 
     class Config:
         populate_by_name = True

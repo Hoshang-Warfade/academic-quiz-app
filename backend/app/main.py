@@ -1,12 +1,12 @@
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, Request
+from starlette.responses import Response
 from contextlib import asynccontextmanager
 
 from app.config import get_settings
 from app.database import connect_db, close_db
 from app.routes import (
     auth, users, quizzes, questions,
-    attempts, results, leaderboard, admin
+    attempts, results, leaderboard, admin, notifications, disputes
 )
 
 settings = get_settings()
@@ -31,9 +31,18 @@ app = FastAPI(
 
 
 #  CORS
+from fastapi.middleware.cors import CORSMiddleware
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
+    allow_origins=[
+        "http://localhost:5173", 
+        "http://localhost:5174", 
+        "http://127.0.0.1:5173", 
+        "http://127.0.0.1:5174",
+        "http://0.0.0.0:5173",
+        "http://0.0.0.0:5174"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -48,6 +57,8 @@ app.include_router(questions.router, prefix="/questions", tags=["Questions"])
 app.include_router(attempts.router, prefix="/attempts", tags=["Attempts"])
 app.include_router(results.router, prefix="/results", tags=["Results"])
 app.include_router(leaderboard.router, tags=["Leaderboard"])
+app.include_router(notifications.router, tags=["Notifications"])
+app.include_router(disputes.router, prefix="/disputes", tags=["Disputes"])
 
 # IMPORTANT: Admin routes
 app.include_router(admin.router, prefix="/admin", tags=["Admin"])

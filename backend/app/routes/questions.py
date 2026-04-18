@@ -5,10 +5,10 @@ from app.models.question import (
     QuestionCreate, QuestionUpdate, QuestionResponse, BulkQuestionCreate,
     CSVUploadResponse
 )
-from app.models.user import TokenData
+from app.models.user import TokenData, UserRole
 from app.services.question_service import (
     create_question, get_question_by_id, get_questions_by_quiz,
-    update_question, delete_question, bulk_upload_questions
+    update_question, delete_question, bulk_upload_questions, delete_all_questions_for_quiz
 )
 from app.middleware.auth_middleware import get_current_user, require_teacher
 
@@ -18,9 +18,12 @@ router = APIRouter()
 @router.post("/", response_model=QuestionResponse, status_code=status.HTTP_201_CREATED)
 async def create_new_question(
     question_data: QuestionCreate,
-    current_user: TokenData = Depends(require_teacher)
+    current_user: TokenData = Depends(get_current_user)
 ):
-    """Create a new question (teacher/admin only)."""
+    """Create a new question (teacher only)."""
+    if current_user.role != UserRole.TEACHER:
+        raise HTTPException(status_code=403, detail="Only teachers can create questions")
+
     try:
         question = await create_question(question_data)
         return question
@@ -72,9 +75,12 @@ async def get_question(
 async def update_question_endpoint(
     question_id: str,
     update_data: QuestionUpdate,
-    current_user: TokenData = Depends(require_teacher)
+    current_user: TokenData = Depends(get_current_user)
 ):
-    """Update a question (owner/admin only)."""
+    """Update a question (owner only)."""
+    if current_user.role != UserRole.TEACHER:
+        raise HTTPException(status_code=403, detail="Only teachers can edit questions")
+
     try:
         question = await update_question(question_id, update_data, current_user.user_id)
         if not question:
@@ -93,9 +99,12 @@ async def update_question_endpoint(
 @router.delete("/{question_id}")
 async def delete_question_endpoint(
     question_id: str,
-    current_user: TokenData = Depends(require_teacher)
+    current_user: TokenData = Depends(get_current_user)
 ):
-    """Delete a question (owner/admin only)."""
+    """Delete a question (owner only)."""
+    if current_user.role != UserRole.TEACHER:
+        raise HTTPException(status_code=403, detail="Only teachers can delete questions")
+
     try:
         success = await delete_question(question_id, current_user.user_id)
         if not success:
@@ -172,3 +181,22 @@ async def upload_questions_csv(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(e)
         )
+
+
+@router.delete("/quiz/{quiz_id}")
+async def delete_all_questions_endpoint(
+    quiz_id: str,
+    current_user: TokenData = Depends(get_current_user)
+):
+    """Delete all questions for a specific quiz (owner only)."""
+    if current_user.role != UserRole.TEACHER:
+        raise HTTPException(status_code=403, detail="Only teachers can delete questions")
+
+    try:
+        from app.services.question_service import delete_all_questions_for_quiz
+        deleted_count = await delete_all_questions_for_quiz(quiz_id, current_user.user_id)
+        return {"status": "success", "message": f"Deleted {deleted_count} questions"}
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))

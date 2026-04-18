@@ -86,10 +86,9 @@ async def get_result_for_attempt(
 
     return {
         **result,
-        "quiz_title": quiz["title"] if quiz else "Unknown",
+        "quiz_title": result.get("quiz_title") or (quiz["title"] if quiz else "Deleted Quiz"),
         "student_name": student["name"] if student else "Unknown"
     }
-
 
 @router.get("/{result_id}")
 async def get_result_detail(
@@ -117,6 +116,6 @@ async def get_result_detail(
 
     return {
         **result,
-        "quiz_title": quiz["title"] if quiz else "Unknown",
+        "quiz_title": result.get("quiz_title") or (quiz["title"] if quiz else "Deleted Quiz"),
         "student_name": student["name"] if student else "Unknown"
     }

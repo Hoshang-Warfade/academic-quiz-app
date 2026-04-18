@@ -19,7 +19,7 @@ from app.models.attempt import (
 from app.models.result import (
     QuestionResult, ResultBase, ResultInDB, ResultResponse, ResultSummary,
     LeaderboardEntry, LeaderboardResponse, VoteCreate, VoteInDB,
-    DisputeResolve, CorrectionRequest, Badge, StudentAnalytics
+    DisputeResolve, DisputeListResponse, CorrectionRequest, Badge, StudentAnalytics
 )
 
 __all__ = [
@@ -40,5 +40,5 @@ __all__ = [
     # Result
     "QuestionResult", "ResultBase", "ResultInDB", "ResultResponse",
     "ResultSummary", "LeaderboardEntry", "LeaderboardResponse", "VoteCreate",
-    "VoteInDB", "DisputeResolve", "CorrectionRequest", "Badge", "StudentAnalytics"
+    "VoteInDB", "DisputeResolve", "DisputeListResponse", "CorrectionRequest", "Badge", "StudentAnalytics"
 ]

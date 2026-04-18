@@ -16,27 +16,26 @@ export const useAutoSave = (interval = 15000) => {
   const saveCurrentAnswer = useCallback(async () => {
     if (!currentAttempt?.attempt_id || !questions.length) return;
 
-    const currentQuestion = questions[currentIndex];
-    if (!currentQuestion) return;
-
-    const questionId = currentQuestion._id;
-    const answer = answers[questionId];
-
-    // Only save if answer changed
-    if (answer && answer !== lastSavedRef.current[questionId]) {
-      try {
-        await saveAnswer({
-          attemptId: currentAttempt.attempt_id,
-          question_id: questionId,
-          answer,
-          time_taken: 0,
-        }).unwrap();
-        lastSavedRef.current[questionId] = answer;
-      } catch (error) {
-        console.error('Auto-save failed:', error);
+    // Check all questions for changed answers instead of just the current one
+    const promises = Object.keys(answers).map(async (questionId) => {
+      const answer = answers[questionId];
+      if (answer && answer !== lastSavedRef.current[questionId]) {
+        try {
+          await saveAnswer({
+            attemptId: currentAttempt.attempt_id,
+            question_id: questionId,
+            answer,
+            time_taken: 0,
+          }).unwrap();
+          lastSavedRef.current[questionId] = answer;
+        } catch (error) {
+          console.error('Auto-save failed for question:', questionId, error);
+        }
       }
-    }
-  }, [currentAttempt, questions, currentIndex, answers, saveAnswer]);
+    });
+
+    await Promise.all(promises);
+  }, [currentAttempt, questions, answers, saveAnswer]);
 
   // Auto-save on interval
   useEffect(() => {

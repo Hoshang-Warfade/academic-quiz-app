@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import { useGetMyAnalyticsQuery } from '../../api/attemptApi';
-import BadgeDisplay from '../../components/BadgeDisplay';
 import { ArrowLeft, TrendingUp, Award, BookOpen, Target } from 'lucide-react';
 
 const Analytics = () => {
@@ -44,11 +43,11 @@ const Analytics = () => {
             <p className="text-3xl font-bold">{analytics?.best_score?.toFixed(1) || 0}%</p>
             <p className="text-sm text-gray-500">Best Score</p>
           </div>
-          <div className="card text-center">
+          <Link to="/student/achievements" className="card text-center hover:bg-gray-50 transition-colors block">
             <Award className="w-8 h-8 text-yellow-600 mx-auto mb-2" />
             <p className="text-3xl font-bold">{analytics?.total_badges || 0}</p>
             <p className="text-sm text-gray-500">Badges</p>
-          </div>
+          </Link>
         </div>
 
         {/* Subject Performance */}
@@ -81,7 +80,9 @@ const Analytics = () => {
           <div className="card">
             <h2 className="text-xl font-bold mb-4">Recent Results</h2>
             <div className="space-y-3">
-              {analytics.recent_results.map((result) => (
+              {analytics.recent_results
+                .filter((result) => !result.is_deleted)
+                .map((result) => (
                 <Link
                   key={result._id}
                   to={`/student/result/${result._id}`}

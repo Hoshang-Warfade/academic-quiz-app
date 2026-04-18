@@ -4,6 +4,7 @@ import { selectCurrentUser } from '../../store/authSlice';
 import { useGetMyResultsQuery, useGetMyAnalyticsQuery } from '../../api/attemptApi';
 import { useAuth } from '../../hooks/useAuth';
 import { BookOpen, BarChart3, Trophy, LogOut, Clock, Target, ChevronRight, Flame, Star } from 'lucide-react';
+import NotificationBell from '../../components/NotificationBell';
 
 const StatCard = ({ icon: Icon, label, value, color, bg, delay }) => (
   <div
@@ -49,10 +50,17 @@ const StudentDashboard = () => {
 
   const averageScore = analytics?.average_score ?? 0;
   const studentFirstName = user?.name?.split(' ')[0] || 'Student';
+  const focusTitle = 
+    averageScore >= 80 
+      ? 'Outstanding progress!'
+      : averageScore >= 50
+        ? 'Steady and consistent'
+        : 'Time to step it up';
+
   const focusLabel =
     averageScore >= 80
       ? 'Excellent consistency. Keep sharpening with advanced quizzes.'
-      : averageScore >= 60
+      : averageScore >= 50
         ? 'Great momentum. Focus on weaker topics to cross 80%.'
         : 'Build confidence with fundamentals and short daily practice.';
 
@@ -83,9 +91,13 @@ const StudentDashboard = () => {
             <Target size={18} />
             Analytics
           </Link>
-          <Link to="/student/analytics" className="sidebar__link">
+          <Link to="/student/achievements" className="sidebar__link">
             <Trophy size={18} />
             Achievements
+          </Link>
+          <Link to="/student/report" className="sidebar__link">
+            <BookOpen size={18} />
+            Report Card
           </Link>
         </nav>
 
@@ -111,6 +123,7 @@ const StudentDashboard = () => {
           <Link to="/student" className="mobile-nav__link mobile-nav__link--active">Dashboard</Link>
           <Link to="/student/quizzes" className="mobile-nav__link">Quizzes</Link>
           <Link to="/student/analytics" className="mobile-nav__link">Analytics</Link>
+          <Link to="/student/achievements" className="mobile-nav__link">Achievements</Link>
         </nav>
 
         {/* Top bar */}
@@ -119,16 +132,19 @@ const StudentDashboard = () => {
             <h1 className="dashboard__greeting">{greeting()}, {studentFirstName}!</h1>
             <p className="dashboard__subtitle">Here's what's happening with your studies.</p>
           </div>
-          <Link to="/student/quizzes" className="btn btn--primary">
-            <BookOpen size={16} />
-            Take a Quiz
-          </Link>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <Link to="/student/quizzes" className="btn btn--primary">
+              <BookOpen size={16} />
+              Take a Quiz
+            </Link>
+          </div>
         </header>
 
         <section className="focus-banner" aria-label="Performance insight">
           <div className="focus-banner__left">
             <p className="focus-banner__eyebrow">Today's Focus</p>
-            <h2 className="focus-banner__title">Study smarter, not longer</h2>
+            <h2 className="focus-banner__title">{focusTitle}</h2>
             <p className="focus-banner__desc">{focusLabel}</p>
           </div>
           <div className="focus-banner__right">
@@ -162,7 +178,7 @@ const StudentDashboard = () => {
               </div>
             ) : results?.length > 0 ? (
               <div className="result-list">
-                {results.slice(0, 6).map((result, i) => (
+                {results.filter(r => !r.is_deleted).slice(0, 6).map((result, i) => (
                   <Link
                     key={result._id}
                     to={`/student/result/${result._id}`}
@@ -228,7 +244,7 @@ const StudentDashboard = () => {
                   </div>
                   <ChevronRight size={16} className="quick-action__arrow" />
                 </Link>
-                <Link to="/student/analytics" className="quick-action">
+                <Link to="/student/achievements" className="quick-action">
                   <div className="quick-action__icon quick-action__icon--amber">
                     <Trophy size={20} />
                   </div>
@@ -422,14 +438,15 @@ const StudentDashboard = () => {
           text-transform: uppercase;
           letter-spacing: 0.06em;
           font-size: 11px;
-          color: #a5b4fc;
+          color: #6366f1;
           font-weight: 700;
         }
         .focus-banner__title {
           margin: 0 0 5px;
           font-family: 'Syne', sans-serif;
           font-size: 21px;
-          color: #fff;
+          color: #1e293b;
+          font-weight: 800;
         }
         .focus-banner__desc {
           margin: 0;
@@ -452,7 +469,7 @@ const StudentDashboard = () => {
         }
         .focus-banner__score-label {
           font-size: 12px;
-          color: #a5b4fc;
+          color: #818cf8;
         }
 
         /* ── Buttons ── */

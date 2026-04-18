@@ -1,3 +1,4 @@
+from app.utils.timezone import get_ist_now
 import bcrypt
 from datetime import datetime
 from typing import Optional
@@ -66,11 +67,24 @@ async def create_user(user_data: UserCreate) -> UserResponse:
         "name": user_data.name,
         "role": user_data.role.value,
         "hashed_password": hash_password(user_data.password),
-        "created_at": datetime.utcnow(),
+        "created_at": get_ist_now(),
         "is_active": True
     }
 
     await db.users.insert_one(user_doc)
+    
+    try:
+        from app.services.notification_service import create_notification
+        admins = await db.users.find({"role": "admin"}).to_list(None)
+        for admin in admins:
+            await create_notification(
+                user_id=admin["_id"],
+                title="New User Registration",
+                message=f"A new user ({user_data.name} - {user_data.role.value}) has registered.",
+                type="system"
+            )
+    except Exception as e:
+        print(f"Failed to notify admins of new user: {e}")
 
     return UserResponse(
         _id=user_doc["_id"],
@@ -117,6 +131,15 @@ async def login_user(email: str, password: str) -> dict:
         is_active=user.get("is_active", True)
     )
 
+    # Process missed quizzes if student
+    if user["role"] == "student":
+        try:
+            from app.services.quiz_service import check_missed_quizzes
+            import asyncio
+            asyncio.create_task(check_missed_quizzes(user["_id"]))
+        except Exception:
+            pass
+
     return {
         "access_token": access_token,
         "token_type": "bearer",
@@ -149,3 +172,4 @@ async def update_user_status(user_id: str, is_active: bool) -> bool:
         {"$set": {"is_active": is_active}}
     )
     return result.modified_count > 0
+

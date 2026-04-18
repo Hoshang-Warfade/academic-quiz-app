@@ -1,9 +1,9 @@
-import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+﻿import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 
 const baseQuery = fetchBaseQuery({
   baseUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000',
   prepareHeaders: (headers, { getState }) => {
-    const token = getState().auth.token;
+    const token = getState()?.auth?.token || localStorage.getItem('token');
     if (token) {
       headers.set('authorization', `Bearer ${token}`);
     }
@@ -88,6 +88,13 @@ export const quizApi = createApi({
       }),
       invalidatesTags: ['Question', 'Quiz'],
     }),
+    deleteAllQuestions: builder.mutation({
+      query: (quizId) => ({
+        url: `/questions/quiz/${quizId}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Question', 'Quiz'],
+    }),
     deleteQuestion: builder.mutation({
       query: (id) => ({
         url: `/questions/${id}`,
@@ -107,6 +114,21 @@ export const quizApi = createApi({
       },
       invalidatesTags: ['Question', 'Quiz'],
     }),
+    getAvailableStudents: builder.query({
+      query: (quizId) => `/quizzes/${quizId}/available-students`,
+      providesTags: (result, error, quizId) => [{ type: 'Quiz', id: quizId }],
+    }),
+    assignStudents: builder.mutation({
+      query: ({ quizId, studentIds, isPublic }) => ({
+        url: `/quizzes/${quizId}/assign-students`,
+        method: 'POST',
+        body: {
+          student_ids: studentIds,
+          is_public: isPublic,
+        },
+      }),
+      invalidatesTags: (result, error, { quizId }) => [{ type: 'Quiz', id: quizId }, 'Quiz'],
+    }),
   }),
 });
 
@@ -123,5 +145,9 @@ export const {
   useCreateQuestionMutation,
   useUpdateQuestionMutation,
   useDeleteQuestionMutation,
+  useDeleteAllQuestionsMutation,
   useBulkUploadQuestionsMutation,
+  useGetAvailableStudentsQuery,
+  useAssignStudentsMutation,
 } = quizApi;
+

@@ -14,18 +14,21 @@ import QuizList from './pages/student/QuizList';
 import AttemptPage from './pages/student/AttemptPage';
 import ResultPage from './pages/student/ResultPage';
 import StudentAnalytics from './pages/student/Analytics';
+import ReportCard from './pages/student/ReportCard';
+import Achievements from './pages/student/Achievements';
 import ResultsListPage from './pages/shared/ResultsListPage';
 
 // Teacher Pages
 import TeacherDashboard from './pages/teacher/TeacherDashboard';
 import CreateQuiz from './pages/teacher/CreateQuiz';
+import TeacherDisputes from './pages/teacher/TeacherDisputes';
+import EditQuiz from './pages/teacher/EditQuiz';
 import QuestionManager from './pages/teacher/QuestionManager';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminUsers from './pages/admin/AdminUsers';
-import AdminDisputes from './pages/admin/AdminDisputes';
-import AdminQuizzes from './pages/admin/AdminQuizzes';
+import AdminAnalytics from './pages/admin/AdminAnalytics';
 
 function App() {
   const isAuthenticated = useSelector(selectIsAuthenticated);
@@ -108,6 +111,22 @@ function App() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/student/report"
+          element={
+            <ProtectedRoute allowedRoles={['student']}>
+              <ReportCard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/student/achievements"
+          element={
+            <ProtectedRoute allowedRoles={['student']}>
+              <Achievements />
+            </ProtectedRoute>
+          }
+        />
 
         {/* Teacher Routes */}
         <Route
@@ -119,15 +138,31 @@ function App() {
           }
         />
         <Route
-          path="/teacher/create"
+          path="/teacher/disputes"
           element={
             <ProtectedRoute allowedRoles={['teacher', 'admin']}>
-              <CreateQuiz />
+              <TeacherDisputes />
             </ProtectedRoute>
           }
         />
         <Route
-          path="/teacher/quiz/:quizId/questions"
+          path="/teacher/create"
+          element={
+            <ProtectedRoute allowedRoles={['teacher', 'admin']}>
+              <CreateQuiz />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teacher/quiz/:quizId/edit"
+            element={
+              <ProtectedRoute allowedRoles={['teacher', 'admin']}>
+                <EditQuiz />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/teacher/quiz/:quizId/questions"
           element={
             <ProtectedRoute allowedRoles={['teacher', 'admin']}>
               <QuestionManager />
@@ -153,10 +188,10 @@ function App() {
           }
         />
         <Route
-          path="/admin/disputes"
+          path="/admin/analytics"
           element={
             <ProtectedRoute allowedRoles={['admin']}>
-              <AdminDisputes />
+              <AdminAnalytics />
             </ProtectedRoute>
           }
         />
@@ -176,14 +211,6 @@ function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/admin/quizzes"
-          element={
-            <ProtectedRoute allowedRoles={['admin']}>
-              <AdminQuizzes />
-            </ProtectedRoute>
-          }
-        />
 
         {/* Default Route */}
         <Route path="/" element={<Navigate to={getDefaultRoute()} />} />
@@ -194,3 +221,4 @@ function App() {
 }
 
 export default App;
+

@@ -1,3 +1,4 @@
+from app.utils.timezone import get_ist_now
 from datetime import datetime
 from typing import Optional, Dict, List
 import uuid
@@ -41,8 +42,27 @@ async def start_attempt(quiz_id: str, student_id: str) -> AttemptStartResponse:
     if not quiz:
         raise ValueError("Quiz not found")
 
-    if quiz["status"] != "active":
+    if quiz["status"] not in ["active", "scheduled"]:
         raise ValueError("Quiz is not active")
+
+    now = get_ist_now()
+    scheduled_start = quiz.get("scheduled_start")
+    scheduled_end = quiz.get("scheduled_end")
+    
+    if scheduled_start and now < scheduled_start:
+        raise ValueError("Quiz has not started yet")
+    if scheduled_end and now > scheduled_end:
+        raise ValueError("Quiz deadline has passed")
+
+    # Check max attempts
+    max_attempts = quiz.get("max_attempts", 1)
+    past_attempts = await db.attempts.count_documents({
+        "quiz_id": quiz_id,
+        "student_id": student_id,
+        "status": {"": [AttemptStatus.SUBMITTED.value, AttemptStatus.TIMED_OUT.value]}
+    })
+    if past_attempts >= max_attempts:
+        raise ValueError(f"You have reached the maximum number of attempts ({max_attempts}) for this quiz.")
 
     # Get questions
     questions = await get_questions_for_attempt(quiz_id, shuffle=quiz.get("shuffle_questions", False))
@@ -64,18 +84,25 @@ async def start_attempt(quiz_id: str, student_id: str) -> AttemptStartResponse:
         "status": AttemptStatus.IN_PROGRESS.value,
         "answers": {},
         "current_question_index": 0,
-        "started_at": datetime.utcnow(),
+        "started_at": get_ist_now(),
         "submitted_at": None,
         "tab_switches": 0
     }
 
     await db.attempts.insert_one(attempt_doc)
 
+    duration_minutes = quiz.get("duration_minutes", 30)
+    time_remaining_sec = duration_minutes * 60
+    if quiz.get("scheduled_end"):
+        end_diff = (quiz["scheduled_end"] - attempt_doc["started_at"]).total_seconds()
+        time_remaining_sec = int(min(time_remaining_sec, max(0, end_diff)))
+
     return AttemptStartResponse(
         attempt_id=attempt_doc["_id"],
         quiz_id=quiz_id,
         quiz_title=quiz["title"],
-        time_per_question=quiz["time_per_question"],
+        time_remaining=time_remaining_sec,
+        duration_minutes=duration_minutes,
         total_questions=len(questions),
         questions=[q.model_dump(by_alias=True) for q in questions],
         started_at=attempt_doc["started_at"],
@@ -111,11 +138,21 @@ async def resume_attempt(attempt_id: str, student_id: str) -> AttemptResumeRespo
         else:
             answers_simple[q_id] = str(ans)
 
+    duration_minutes = quiz.get("duration_minutes", 30)
+    max_allowed_sec = duration_minutes * 60
+    if quiz.get("scheduled_end"):
+        end_diff = (quiz["scheduled_end"] - attempt["started_at"]).total_seconds()
+        max_allowed_sec = min(max_allowed_sec, max(0, end_diff))
+    
+    elapsed_sec = (get_ist_now() - attempt["started_at"]).total_seconds()
+    time_remaining_sec = int(max(0, max_allowed_sec - elapsed_sec))
+
     return AttemptResumeResponse(
         attempt_id=attempt["_id"],
         quiz_id=attempt["quiz_id"],
         quiz_title=quiz["title"],
-        time_per_question=quiz["time_per_question"],
+        time_remaining=time_remaining_sec,
+        duration_minutes=duration_minutes,
         total_questions=len(questions),
         questions=[q.model_dump(by_alias=True) for q in questions],
         started_at=attempt["started_at"],
@@ -218,7 +255,7 @@ async def submit_attempt(attempt_id: str, student_id: str, final_answers: Option
         {
             "$set": {
                 "status": AttemptStatus.SUBMITTED.value,
-                "submitted_at": datetime.utcnow()
+                "submitted_at": get_ist_now()
             }
         }
     )
@@ -226,6 +263,24 @@ async def submit_attempt(attempt_id: str, student_id: str, final_answers: Option
     # Calculate and store result
     from app.services.scoring_service import calculate_result
     result = await calculate_result(attempt_id)
+    
+    # Notify Teacher
+    try:
+        quiz = await db.quizzes.find_one({"_id": attempt["quiz_id"]})
+        if quiz and "created_by" in quiz:
+            student = await db.users.find_one({"_id": student_id})
+            student_name = student.get("name", "A student") if student else "A student"
+            quiz_title = quiz.get("title", "a quiz")
+            
+            from app.services.notification_service import create_notification
+            await create_notification(
+                user_id=quiz["created_by"],
+                title="Quiz Submission",
+                message=f"{student_name} has submitted their attempt for '{quiz_title}'. Score: {result.get('obtained_marks', 0)}/{result.get('total_marks', 0)} ({result.get('percentage', 0)}%).",
+                type="submission"
+            )
+    except Exception as e:
+        print(f"Error sending quiz submission notification: {e}")
 
     return result
 
@@ -253,3 +308,4 @@ async def get_in_progress_attempt(student_id: str, quiz_id: str) -> Optional[dic
         "quiz_id": quiz_id,
         "status": AttemptStatus.IN_PROGRESS.value
     })
+

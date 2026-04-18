@@ -12,7 +12,10 @@ const CreateQuiz = () => {
     title: '',
     subject: '',
     description: '',
-    time_per_question: 60,
+    duration_minutes: 30,
+    max_attempts: 1,
+    scheduled_start: '',
+    scheduled_end: '',
     shuffle_questions: true,
     shuffle_options: true,
   });
@@ -25,6 +28,12 @@ const CreateQuiz = () => {
     }));
   };
 
+  const getLocalMinTime = () => {
+    const tzOffset = (new Date()).getTimezoneOffset() * 60000;
+    return new Date(Date.now() - tzOffset).toISOString().slice(0, 16);
+  };
+  const minDateTime = getLocalMinTime();
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -32,12 +41,15 @@ const CreateQuiz = () => {
     try {
       const result = await createQuiz({
         ...formData,
-        time_per_question: parseInt(formData.time_per_question),
+        duration_minutes: parseInt(formData.duration_minutes),
+        max_attempts: parseInt(formData.max_attempts),
+        scheduled_start: formData.scheduled_start ? formData.scheduled_start + ":00" : null,
+        scheduled_end: formData.scheduled_end ? formData.scheduled_end + ":00" : null,
       }).unwrap();
 
       navigate(`/teacher/quiz/${result._id}/questions`);
     } catch (err) {
-      setError(err.data?.detail || 'Failed to create quiz');
+      setError(typeof err.data?.detail === 'string' ? err.data.detail : (Array.isArray(err.data?.detail) ? err.data.detail.map(d => d.msg).join(', ') : 'Failed to create quiz'));
     }
   };
 
@@ -104,19 +116,68 @@ const CreateQuiz = () => {
               />
             </div>
 
-            <div>
-              <label htmlFor="time_per_question" className="label">Time per Question (seconds)</label>
-              <input
-                id="time_per_question"
-                name="time_per_question"
-                type="number"
-                value={formData.time_per_question}
-                onChange={handleChange}
-                min={10}
-                max={600}
-                className="input-field"
-              />
-              <p className="text-sm text-gray-500 mt-1">Between 10 and 600 seconds</p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Duration (minutes) *
+                </label>
+                <input
+                  type="number"
+                  name="duration_minutes"
+                  value={formData.duration_minutes}
+                  onChange={handleChange}
+                  min="1"
+                  required
+                  className="input-field"
+                  placeholder="e.g., 60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Max Attempts *
+                </label>
+                <input
+                  type="number"
+                  name="max_attempts"
+                  value={formData.max_attempts}
+                  onChange={handleChange}
+                  min="1"
+                  required
+                  className="input-field"
+                  placeholder="e.g., 1"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Schedule Start (Optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  name="scheduled_start"
+                  value={formData.scheduled_start}
+                  onChange={handleChange}
+                  min={minDateTime}
+                  className="input-field"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Schedule End (Optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  name="scheduled_end"
+                  value={formData.scheduled_end}
+                  onChange={handleChange}
+                  min={formData.scheduled_start || minDateTime}
+                  className="input-field"
+                />
+              </div>
             </div>
 
             <div className="space-y-3">
@@ -150,7 +211,7 @@ const CreateQuiz = () => {
                 className="btn-primary w-full flex items-center justify-center gap-2"
               >
                 {isLoading ? (
-                  <span className="animate-spin">⏳</span>
+                  <span className="animate-spin">?</span>
                 ) : (
                   <>
                     <Plus className="w-5 h-5" />

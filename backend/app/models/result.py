@@ -22,6 +22,7 @@ class ResultBase(BaseModel):
 
 class ResultInDB(ResultBase):
     id: str = Field(..., alias="_id")
+    quiz_title: Optional[str] = None
     total_marks: int
     obtained_marks: int
     percentage: float
@@ -50,6 +51,7 @@ class ResultSummary(BaseModel):
     obtained_marks: int
     percentage: float
     created_at: datetime
+    is_deleted: bool = False
 
     class Config:
         populate_by_name = True
@@ -73,19 +75,42 @@ class LeaderboardResponse(BaseModel):
 
 class VoteCreate(BaseModel):
     question_id: str
+    quiz_id: str
     reason: Optional[str] = Field(None, max_length=500)
-
+    dispute_type: Optional[str] = Field(default="other") # "wrong_answer", "no_correct", "multiple_correct", "question_wrong", "other"
 
 class VoteInDB(BaseModel):
     id: str = Field(..., alias="_id")
     question_id: str
+    quiz_id: str
     student_id: str
     reason: Optional[str] = None
+    dispute_type: str = "other"
+    status: str = "pending" # "pending", "resolved", "rejected"
+    teacher_id: Optional[str] = None # The teacher who owns the quiz
     created_at: datetime
+    resolved_at: Optional[datetime] = None
 
     class Config:
         populate_by_name = True
 
+class DisputeListResponse(BaseModel):
+    id: str = Field(..., alias="_id")
+    question_id: str
+    quiz_id: str
+    student_id: str
+    reason: Optional[str] = None
+    dispute_type: str = "other"
+    status: str = "pending"
+    created_at: datetime
+    
+    # Joined fields
+    student_name: str
+    question_text: str
+    quiz_title: str
+    
+    class Config:
+        populate_by_name = True
 
 class DisputeResolve(BaseModel):
     action: str  # "accept" or "reject"
@@ -112,5 +137,6 @@ class StudentAnalytics(BaseModel):
     average_score: float
     best_score: float
     total_badges: int
+    badges_earned: List[str] = []
     subject_performance: Dict[str, float]  # subject -> avg percentage
     recent_results: List[ResultSummary]

@@ -1,8 +1,10 @@
+from app.utils.timezone import get_ist_now
 from fastapi import APIRouter, HTTPException, status, Depends, Query
 
 from app.models.result import LeaderboardResponse, VoteCreate
 from app.models.user import TokenData, UserRole
 from app.services.scoring_service import get_quiz_leaderboard
+from app.services.notification_service import create_notification
 from app.middleware.auth_middleware import get_current_user
 from app.database import get_db
 from datetime import datetime
@@ -69,7 +71,7 @@ async def vote_for_dispute(
         "question_id": question_id,
         "student_id": current_user.user_id,
         "reason": data.reason,
-        "created_at": datetime.utcnow()
+        "created_at": get_ist_now()
     }
 
     await db.votes.insert_one(vote_doc)
@@ -143,6 +145,13 @@ async def resolve_dispute(
             {"_id": question_id},
             {"$set": {"is_disputed": False, "vote_count": 0}}
         )
+        # Notify students about dispute rejection
+        await create_notification(
+            user_id="all",
+            title="Dispute Resolved",
+            message=f"A question dispute has been reviewed and rejected. The original answer remains correct.",
+            type="dispute"
+        )
         return {"status": "success", "message": "Dispute rejected"}
 
     elif action == "accept":
@@ -151,6 +160,13 @@ async def resolve_dispute(
             {"_id": question_id},
             {"$set": {"needs_correction": True}}
         )
+        # Notify students about dispute acceptance
+        await create_notification(
+            user_id="all",
+            title="Dispute Accepted",
+            message=f"A question dispute has been accepted. Grading adjustments will be made accordingly.",
+            type="dispute"
+        )
         return {"status": "success", "message": "Dispute accepted, awaiting correction"}
 
     else:
@@ -158,3 +174,4 @@ async def resolve_dispute(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid action. Use 'accept' or 'reject'"
         )
+

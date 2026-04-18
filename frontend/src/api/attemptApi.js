@@ -3,7 +3,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 const baseQuery = fetchBaseQuery({
   baseUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000',
   prepareHeaders: (headers, { getState }) => {
-    const token = getState().auth.token;
+    const token = getState()?.auth?.token || localStorage.getItem('token');
     if (token) {
       headers.set('authorization', `Bearer ${token}`);
     }
@@ -63,13 +63,15 @@ export const attemptApi = createApi({
     }),
     getResult: builder.query({
       query: (resultId) => `/results/${resultId}`,
-      providesTags: (result, error, id) => [{ type: 'Result', id }],
+      providesTags: (result, error, id) => [{ type: 'Result', id }, 'Result'],
     }),
     getResultByAttempt: builder.query({
       query: (attemptId) => `/results/attempt/${attemptId}`,
+      providesTags: ['Result'],
     }),
     getMyAnalytics: builder.query({
       query: () => '/results/analytics',
+      providesTags: ['Analytics', 'Result'],
     }),
 
     // Leaderboard endpoints
@@ -78,11 +80,23 @@ export const attemptApi = createApi({
       providesTags: (result, error, { quizId }) => [{ type: 'Leaderboard', id: quizId }],
     }),
     voteDispute: builder.mutation({
-      query: ({ questionId, reason }) => ({
-        url: `/questions/${questionId}/vote`,
+      query: (disputeData) => ({
+        url: `/disputes/raise`,
         method: 'POST',
-        body: { question_id: questionId, reason },
+        body: disputeData,
       }),
+    }),
+    getPendingDisputes: builder.query({
+      query: (quizId) => `/disputes/pending${quizId ? `?quiz_id=${quizId}` : ''}`,
+      providesTags: ['Disputes'],
+    }),
+    resolveDispute: builder.mutation({
+      query: ({ disputeId, resolution }) => ({
+        url: `/disputes/${disputeId}/resolve`,
+        method: 'POST',
+        body: resolution,
+      }),
+      invalidatesTags: ['Disputes', 'Result', 'Leaderboard'],
     }),
   }),
 });
@@ -101,4 +115,6 @@ export const {
   useGetMyAnalyticsQuery,
   useGetLeaderboardQuery,
   useVoteDisputeMutation,
+  useGetPendingDisputesQuery,
+  useResolveDisputeMutation,
 } = attemptApi;

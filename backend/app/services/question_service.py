@@ -29,13 +29,14 @@ async def create_question(question_data: QuestionCreate) -> QuestionResponse:
         "_id": str(uuid.uuid4()),
         "quiz_id": question_data.quiz_id,
         "text": question_data.text,
-        "type": question_data.type.value,
+        "type": question_data.type.value if hasattr(question_data.type, "value") else question_data.type,
         "options": options,
         "correct_answer": question_data.correct_answer,
         "marks": question_data.marks,
-        "difficulty": question_data.difficulty.value,
+        "difficulty": question_data.difficulty.value if hasattr(question_data.difficulty, "value") else question_data.difficulty,
         "vote_count": 0,
-        "is_disputed": False
+        "is_disputed": False,
+        "is_published": False
     }
 
     await db.questions.insert_one(question_doc)
@@ -53,7 +54,10 @@ async def create_question(question_data: QuestionCreate) -> QuestionResponse:
         marks=question_doc["marks"],
         difficulty=Difficulty(question_doc["difficulty"]),
         vote_count=question_doc["vote_count"],
-        is_disputed=question_doc["is_disputed"]
+        is_disputed=question_doc["is_disputed"],
+        is_discarded=False,
+        is_bonus=False,
+        is_published=False
     )
 
 
@@ -66,7 +70,7 @@ async def get_question_by_id(question_id: str) -> Optional[dict]:
 async def get_questions_by_quiz(quiz_id: str) -> List[QuestionResponse]:
     """Get all questions for a quiz."""
     db = get_db()
-    cursor = db.questions.find({"quiz_id": quiz_id})
+    cursor = db.questions.find({"quiz_id": quiz_id, "marked_for_deletion": {"$ne": True}})
     questions = []
     async for q in cursor:
         questions.append(QuestionResponse(
@@ -79,17 +83,50 @@ async def get_questions_by_quiz(quiz_id: str) -> List[QuestionResponse]:
             marks=q["marks"],
             difficulty=Difficulty(q["difficulty"]),
             vote_count=q.get("vote_count", 0),
-            is_disputed=q.get("is_disputed", False)
+            is_disputed=q.get("is_disputed", False),
+            is_discarded=q.get("is_discarded", False),
+            is_bonus=q.get("is_bonus", False),
+            is_published=q.get("is_published", False),
+            marked_for_deletion=q.get("marked_for_deletion", False)
         ))
     return questions
 
+
+def is_question_complete(q: dict) -> bool:
+    """Replicate frontend validation to detect drafted/incomplete questions"""
+    text = str(q.get("text", "")).strip()
+    if not text:
+        return False
+    
+    q_type = q.get("type", "mcq")
+    correct_ans = q.get("correct_answer")
+    options = q.get("options", [])
+    
+    if correct_ans is None or str(correct_ans).strip() == "":
+        return False
+        
+    if q_type == "mcq":
+        if not isinstance(options, list) or len(options) != 4:
+            return False
+        if any(not str(opt).strip() for opt in options):
+            return False
+        if correct_ans not in options:
+            return False
+            
+    return True
 
 async def get_questions_for_attempt(quiz_id: str, shuffle: bool = False) -> List[QuestionForAttempt]:
     """Get questions for student attempt (without correct answers)."""
     db = get_db()
 
     # Build aggregation pipeline
-    pipeline = [{"$match": {"quiz_id": quiz_id}}]
+    # Do not include discarded questions in new attempts
+    pipeline = [
+        {"$match": {
+            "quiz_id": quiz_id,
+            "is_discarded": {"$ne": True}
+        }}
+    ]
 
     if shuffle:
         pipeline.append({"$sample": {"size": 1000}})  # shuffle
@@ -97,6 +134,13 @@ async def get_questions_for_attempt(quiz_id: str, shuffle: bool = False) -> List
     cursor = db.questions.aggregate(pipeline)
     questions = []
     async for q in cursor:
+        if not is_question_complete(q):
+            continue
+            
+        # Treat None (old questions) and True as published; only explicitly False means drafted.
+        if q.get("is_published") is False:
+            continue
+        
         questions.append(QuestionForAttempt(
             _id=q["_id"],
             text=q["text"],
@@ -139,6 +183,14 @@ async def update_question(
 
     await db.questions.update_one({"_id": question_id}, {"$set": update_dict})
 
+    # Ensure past attempts are re-graded
+    try:
+        from app.services.scoring_service import recalculate_all_results_for_quiz
+        import asyncio
+        asyncio.create_task(recalculate_all_results_for_quiz(question["quiz_id"]))
+    except Exception as e:
+        pass
+
     updated = await get_question_by_id(question_id)
     return QuestionResponse(
         _id=updated["_id"],
@@ -150,7 +202,10 @@ async def update_question(
         marks=updated["marks"],
         difficulty=Difficulty(updated["difficulty"]),
         vote_count=updated.get("vote_count", 0),
-        is_disputed=updated.get("is_disputed", False)
+        is_disputed=updated.get("is_disputed", False),
+        is_discarded=updated.get("is_discarded", False),
+        is_bonus=updated.get("is_bonus", False),
+        is_published=updated.get("is_published", False)
     )
 
 
@@ -168,9 +223,17 @@ async def delete_question(question_id: str, user_id: str) -> bool:
         raise PermissionError("Not authorized to delete this question")
 
     quiz_id = question["quiz_id"]
-    result = await db.questions.delete_one({"_id": question_id})
+    if question.get("is_published"):
+        # Soft delete: stages for deletion on next publish
+        result = await db.questions.update_one({"_id": question_id}, {"$set": {"marked_for_deletion": True}})
+        modified = result.modified_count > 0
+    else:
+        # Non-published draft can be hard-deleted right away
+        result = await db.questions.delete_one({"_id": question_id})
+        modified = result.deleted_count > 0
 
-    if result.deleted_count > 0:
+    if modified:
+        # Count updates, but publish count relies on published ones anyway
         await update_question_count(quiz_id)
         return True
     return False
@@ -197,14 +260,7 @@ async def bulk_upload_questions(
     except Exception as e:
         return CSVUploadResponse(success_count=0, error_count=1, errors=[f"CSV parse error: {str(e)}"])
 
-    required_cols = ["text", "type", "correct_answer"]
-    missing = [col for col in required_cols if col not in df.columns]
-    if missing:
-        return CSVUploadResponse(
-            success_count=0,
-            error_count=1,
-            errors=[f"Missing required columns: {missing}"]
-        )
+
 
     success_count = 0
     error_count = 0
@@ -213,9 +269,9 @@ async def bulk_upload_questions(
     for idx, row in df.iterrows():
         try:
             # Parse question type
-            q_type = row["type"].strip().lower()
+            q_type = str(row.get("type", "mcq")).strip().lower()
             if q_type not in ["mcq", "true_false", "fill_blank"]:
-                raise ValueError(f"Invalid type: {q_type}")
+                q_type = "mcq"  # fallback for drafting
 
             # Parse options for MCQ
             options = None
@@ -224,7 +280,7 @@ async def bulk_upload_questions(
                 if pd.notna(options_str) and options_str:
                     options = [o.strip() for o in str(options_str).split("|")]
                 else:
-                    raise ValueError("MCQ must have options")
+                    options = []
             elif q_type == "true_false":
                 options = ["True", "False"]
 
@@ -242,17 +298,33 @@ async def bulk_upload_questions(
                 marks = 1
             marks = int(marks)
 
+            # Parse simple fields
+            description = row.get("description", None)
+            if pd.isna(description):
+                description = None
+            else:
+                description = str(description).strip()
+
+            explanation = row.get("explanation", None)
+            if pd.isna(explanation):
+                explanation = None
+            else:
+                explanation = str(explanation).strip()
+
             question_doc = {
                 "_id": str(uuid.uuid4()),
                 "quiz_id": quiz_id,
-                "text": str(row["text"]).strip(),
+                "text": str(row.get("text", "")).strip() if pd.notna(row.get("text")) else "",
                 "type": q_type,
                 "options": options,
-                "correct_answer": str(row["correct_answer"]).strip(),
+                "correct_answer": str(row.get("correct_answer", "")).strip() if pd.notna(row.get("correct_answer")) else "",
                 "marks": marks,
                 "difficulty": difficulty,
+                "description": description,
+                "explanation": explanation,
                 "vote_count": 0,
-                "is_disputed": False
+                "is_disputed": False,
+                "is_published": False
             }
 
             await db.questions.insert_one(question_doc)
@@ -270,3 +342,27 @@ async def bulk_upload_questions(
         error_count=error_count,
         errors=errors
     )
+
+
+async def delete_all_questions_for_quiz(quiz_id: str, user_id: str) -> int:
+    """Delete all questions for a specific quiz."""
+    db = get_db()
+    
+    # Check quiz ownership
+    quiz = await db.quizzes.find_one({"_id": quiz_id})
+    if not quiz:
+        raise ValueError("Quiz not found")
+    if quiz.get("created_by") != user_id:
+        raise PermissionError("Not authorized to modify this quiz")
+        
+    # Physically delete non-published drafts
+    result = await db.questions.delete_many({"quiz_id": quiz_id, "is_published": False})
+    
+    # "Soft-delete" published ones so the Teacher's UI acts like they are gone, but Students still see them
+    await db.questions.update_many(
+        {"quiz_id": quiz_id, "is_published": True},
+        {"$set": {"marked_for_deletion": True}}
+    )
+    
+    await update_question_count(quiz_id)
+    return result.deleted_count

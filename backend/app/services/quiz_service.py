@@ -1,9 +1,11 @@
+﻿from app.utils.timezone import get_ist_now
 from datetime import datetime
 from typing import Optional, List
 import uuid
 
 from app.database import get_db
 from app.models.quiz import QuizCreate, QuizUpdate, QuizResponse, QuizListResponse, QuizStatus
+from app.services.notification_service import create_notification
 
 
 async def create_quiz(quiz_data: QuizCreate, created_by: str) -> QuizResponse:
@@ -15,15 +17,18 @@ async def create_quiz(quiz_data: QuizCreate, created_by: str) -> QuizResponse:
         "title": quiz_data.title,
         "subject": quiz_data.subject,
         "description": quiz_data.description,
-        "time_per_question": quiz_data.time_per_question,
+        "duration_minutes": quiz_data.duration_minutes,
+        "max_attempts": quiz_data.max_attempts,
         "shuffle_questions": quiz_data.shuffle_questions,
         "shuffle_options": quiz_data.shuffle_options,
         "created_by": created_by,
         "status": QuizStatus.DRAFT.value,
         "scheduled_start": quiz_data.scheduled_start,
         "scheduled_end": quiz_data.scheduled_end,
-        "created_at": datetime.utcnow(),
-        "question_count": 0
+        "created_at": get_ist_now(),
+        "question_count": 0,
+        "is_public": True,
+        "assigned_to": []
     }
 
     await db.quizzes.insert_one(quiz_doc)
@@ -33,7 +38,8 @@ async def create_quiz(quiz_data: QuizCreate, created_by: str) -> QuizResponse:
         title=quiz_doc["title"],
         subject=quiz_doc["subject"],
         description=quiz_doc["description"],
-        time_per_question=quiz_doc["time_per_question"],
+        duration_minutes=quiz_doc.get("duration_minutes", 30),
+        max_attempts=quiz_doc.get("max_attempts", 1),
         shuffle_questions=quiz_doc["shuffle_questions"],
         shuffle_options=quiz_doc["shuffle_options"],
         created_by=quiz_doc["created_by"],
@@ -53,8 +59,21 @@ async def get_quiz_by_id(quiz_id: str) -> Optional[dict]:
 
 async def get_quizzes_by_teacher(teacher_id: str) -> List[QuizListResponse]:
     """Get all quizzes created by a teacher."""
+    from datetime import datetime, timezone, timedelta
+    now = get_ist_now()
+    yesterday = now - timedelta(days=1)
+    
     db = get_db()
-    cursor = db.quizzes.find({"created_by": teacher_id}).sort("created_at", -1)
+    
+    query = {
+        "created_by": teacher_id,
+        "$or": [
+            {"scheduled_end": None},
+            {"scheduled_end": {"$gt": yesterday}}
+        ]
+    }
+    
+    cursor = db.quizzes.find(query).sort("created_at", -1)
     quizzes = []
     async for quiz in cursor:
         quizzes.append(QuizListResponse(
@@ -62,19 +81,46 @@ async def get_quizzes_by_teacher(teacher_id: str) -> List[QuizListResponse]:
             title=quiz["title"],
             subject=quiz["subject"],
             status=QuizStatus(quiz["status"]),
-            time_per_question=quiz["time_per_question"],
+            duration_minutes=quiz.get("duration_minutes", 30),
+            max_attempts=quiz.get("max_attempts", 1),
+            scheduled_start=quiz.get("scheduled_start"),
+            scheduled_end=quiz.get("scheduled_end"),
             question_count=quiz.get("question_count", 0),
             created_at=quiz["created_at"]
         ))
     return quizzes
 
 
-async def get_active_quizzes() -> List[QuizListResponse]:
+async def get_active_quizzes(student_id: Optional[str] = None) -> List[QuizListResponse]:
     """Get all active quizzes for students."""
+    from datetime import datetime, timezone
+    now = get_ist_now()
     db = get_db()
-    cursor = db.quizzes.find({
-        "status": {"$in": [QuizStatus.ACTIVE.value, QuizStatus.SCHEDULED.value]}
-    }).sort("created_at", -1)
+    
+    base_cond = {
+        "$or": [
+            {"scheduled_end": None},
+            {"scheduled_end": {"$gt": now}}
+        ]
+    }
+    
+    if student_id:
+        query = {
+            "status": {"$in": [QuizStatus.ACTIVE.value, QuizStatus.SCHEDULED.value]},
+            "$or": [
+                {"is_public": True},
+                {"assigned_to": student_id}
+            ],
+            "$and": [ base_cond ]
+        }
+    else:
+        query = {
+            "status": {"$in": [QuizStatus.ACTIVE.value, QuizStatus.SCHEDULED.value]},
+            "is_public": True,
+            "$and": [ base_cond ]
+        }
+    
+    cursor = db.quizzes.find(query).sort("created_at", -1)
 
     quizzes = []
     async for quiz in cursor:
@@ -83,7 +129,10 @@ async def get_active_quizzes() -> List[QuizListResponse]:
             title=quiz["title"],
             subject=quiz["subject"],
             status=QuizStatus(quiz["status"]),
-            time_per_question=quiz["time_per_question"],
+            duration_minutes=quiz.get("duration_minutes", 30),
+            max_attempts=quiz.get("max_attempts", 1),
+            scheduled_start=quiz.get("scheduled_start"),
+            scheduled_end=quiz.get("scheduled_end"),
             question_count=quiz.get("question_count", 0),
             created_at=quiz["created_at"]
         ))
@@ -101,7 +150,10 @@ async def get_all_quizzes() -> List[QuizListResponse]:
             title=quiz["title"],
             subject=quiz["subject"],
             status=QuizStatus(quiz["status"]),
-            time_per_question=quiz["time_per_question"],
+            duration_minutes=quiz.get("duration_minutes", 30),
+            max_attempts=quiz.get("max_attempts", 1),
+            scheduled_start=quiz.get("scheduled_start"),
+            scheduled_end=quiz.get("scheduled_end"),
             question_count=quiz.get("question_count", 0),
             created_at=quiz["created_at"]
         ))
@@ -138,12 +190,52 @@ async def update_quiz(quiz_id: str, update_data: QuizUpdate, user_id: str) -> Op
 
     # Get updated quiz
     updated = await get_quiz_by_id(quiz_id)
+    
+    # Ensure updated is not None before accessing
+    if updated is None:
+        updated = quiz
+    
+    # Send notification if quiz is updated
+    new_status = update_dict.get("status", quiz.get("status"))
+    old_status = quiz.get("status")
+    
+    if new_status == QuizStatus.ACTIVE.value:
+        if old_status != QuizStatus.ACTIVE.value:
+            await create_notification(
+                user_id="all",
+                title="New Quiz Available",
+                message=f"A new quiz '{updated['title']}' is now available for you to take!",
+                type="quiz"
+            )
+        else:
+            await create_notification(
+                user_id="all",
+                title="Quiz Updated",
+                message=f"The active quiz '{updated['title']}' has been updated. Please check the latest details.",
+                type="quiz"
+            )
+    elif new_status == QuizStatus.SCHEDULED.value:
+        if old_status != QuizStatus.SCHEDULED.value:
+            await create_notification(
+                user_id="all",
+                title="Upcoming Quiz",
+                message=f"Quiz '{updated['title']}' is scheduled for later. Check your schedule!",
+                type="quiz"
+            )
+        else:
+            await create_notification(
+                user_id="all",
+                title="Scheduled Quiz Updated",
+                message=f"The scheduled quiz '{updated['title']}' has been updated.",
+                type="quiz"
+            )
+    
     return QuizResponse(
         _id=updated["_id"],
         title=updated["title"],
         subject=updated["subject"],
         description=updated.get("description"),
-        time_per_question=updated["time_per_question"],
+        duration_minutes=updated.get("duration_minutes", 30),
         shuffle_questions=updated["shuffle_questions"],
         shuffle_options=updated["shuffle_options"],
         created_by=updated["created_by"],
@@ -177,5 +269,141 @@ async def delete_quiz(quiz_id: str, user_id: str) -> bool:
 async def update_question_count(quiz_id: str):
     """Update the question count for a quiz."""
     db = get_db()
-    count = await db.questions.count_documents({"quiz_id": quiz_id})
-    await db.quizzes.update_one({"_id": quiz_id}, {"$set": {"question_count": count}})
+    from app.services.question_service import is_question_complete
+    
+    questions = await db.questions.find({"quiz_id": quiz_id}).to_list(None)
+    valid_count = sum(1 for q in questions if not q.get("is_discarded") and is_question_complete(q) and q.get("is_published") is not False)
+    
+    await db.quizzes.update_one({"_id": quiz_id}, {"$set": {"question_count": valid_count}})
+
+
+async def assign_students_to_quiz(quiz_id: str, student_ids: List[str], is_public: bool, user_id: str) -> dict:
+    """Assign specific students to a quiz or make it public."""
+    db = get_db()
+    
+    # Verify quiz ownership
+    quiz = await get_quiz_by_id(quiz_id)
+    if not quiz:
+        raise ValueError("Quiz not found")
+    if quiz["created_by"] != user_id:
+        raise PermissionError("Not authorized to modify this quiz")
+    
+    # Update quiz
+    update_data = {
+        "is_public": is_public,
+        "assigned_to": student_ids if not is_public else []
+    }
+    
+    await db.quizzes.update_one(
+        {"_id": quiz_id},
+        {"$set": update_data}
+    )
+    
+    from app.services.notification_service import create_notification
+    # Notifications for assignments
+    if quiz.get("status") == QuizStatus.ACTIVE.value or quiz.get("status") == QuizStatus.SCHEDULED.value:
+        quiz_title = quiz.get("title", "Untitled")
+        if is_public:
+            await create_notification(
+                user_id="all",
+                title="📚 New Quiz Assigned",
+                message=f"The quiz '{quiz_title}' is now public and available for everyone.",
+                type="new_quiz"
+            )
+        elif student_ids:
+            for student_id in student_ids:
+                await create_notification(
+                    user_id=student_id,
+                    title="📚 New Quiz Assigned",
+                    message=f"You have been assigned to the quiz '{quiz_title}'.",
+                    type="new_quiz"
+                )
+
+    return {
+        "status": "success",
+        "message": f"Quiz {'made public' if is_public else f'assigned to {len(student_ids)} students'}",
+        "is_public": is_public,
+        "assigned_count": len(student_ids) if not is_public else 0
+    }
+
+
+
+
+
+async def check_missed_quizzes(student_id: str):
+    """Check for expired quizzes the student was assigned but missed, and notify."""
+    from app.services.notification_service import create_notification
+    db = get_db()
+    now = get_ist_now()
+
+    # Find expired quizzes the student had access to
+    query = {
+        "status": {"$in": [QuizStatus.ACTIVE.value, QuizStatus.SCHEDULED.value]},
+        "$or": [
+            {"is_public": True},
+            {"assigned_to": student_id}
+        ],
+        "scheduled_end": {"$lt": now}
+    }
+    
+    cursor = db.quizzes.find(query)
+    async for quiz in cursor:
+        quiz_id = str(quiz["_id"])
+        quiz_title = quiz.get("title", 'Untitled')
+        
+        # Check if attempt exists
+        has_attempt = await db.attempts.find_one({"quiz_id": quiz_id, "student_id": student_id})
+        if not has_attempt:
+            # Check if we already notified them
+            notif_check = await db.notifications.find_one({
+                "user_id": student_id, 
+                "type": "missed_quiz",
+                "title": f"Missed Quiz: {quiz_title}"
+            })
+            if not notif_check:
+                await create_notification(
+                    user_id=student_id,
+                    title=f"Missed Quiz: {quiz_title}",
+                    message=f"You missed the quiz '{quiz_title}' which expired on {quiz['scheduled_end'].strftime('%Y-%m-%d %I:%M %p')}.",
+                    type="missed_quiz"
+                )
+
+async def check_missed_quizzes(student_id: str):
+    "\"Check for expired quizzes the student was assigned but missed, and notify.\""
+    from app.services.notification_service import create_notification
+    db = get_db()
+    from app.utils.timezone import get_ist_now
+    now = get_ist_now()
+
+    query = {
+        "status": { "$in": [QuizStatus.ACTIVE.value, QuizStatus.SCHEDULED.value] },
+        "$or": [
+            { "is_public": True },
+            { "assigned_to": student_id }
+        ],
+        "scheduled_end": { "$lt": now }
+    }
+    
+    cursor = db.quizzes.find(query)
+    async for quiz in cursor:
+        quiz_id = str(quiz["_id"])
+        quiz_title = quiz.get("title", "Untitled")
+        
+        has_attempt = await db.attempts.find_one({"quiz_id": quiz_id, "student_id": student_id})
+        if not has_attempt:
+            notif_title = f"Missed Quiz: {quiz_title}"
+            notif_check = await db.notifications.find_one({
+                "user_id": student_id, 
+                "type": "missed_quiz",
+                "title": notif_title
+            })
+            if not notif_check:
+                exp_date = quiz.get("scheduled_end")
+                exp_str = exp_date.strftime("%Y-%m-%d %I:%M %p") if exp_date else "recently"
+                await create_notification(
+                    user_id=student_id,
+                    title=notif_title,
+                    message=f"You missed the quiz '{quiz_title}' which expired on {exp_str}.",
+                    type="missed_quiz"
+                )
+

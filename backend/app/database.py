@@ -60,7 +60,9 @@ async def create_indexes():
         unique=True
     )
  
- 
+    # Notifications - automatically expire after 1 day (86400 seconds)
+    await database.notifications.create_index("created_at", expireAfterSeconds=86400)
+    
 def get_db() -> AsyncIOMotorDatabase:
     """Get database instance."""
     if db is None:

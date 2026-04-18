@@ -44,7 +44,7 @@ class AttemptResponse(BaseModel):
     status: AttemptStatus
     current_question_index: int
     started_at: datetime
-    time_per_question: int
+    duration_minutes: int
     total_questions: int
 
     class Config:
@@ -55,7 +55,8 @@ class AttemptStartResponse(BaseModel):
     attempt_id: str
     quiz_id: str
     quiz_title: str
-    time_per_question: int
+    time_remaining: int  # in seconds
+    duration_minutes: int
     total_questions: int
     questions: List[Dict]  # QuestionForAttempt
     started_at: datetime

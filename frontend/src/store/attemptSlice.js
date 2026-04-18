@@ -15,23 +15,23 @@ const attemptSlice = createSlice({
   initialState,
   reducers: {
     startAttempt: (state, action) => {
-      const { attempt_id, quiz_id, questions, time_per_question, started_at } = action.payload;
+      const { attempt_id, quiz_id, questions, time_remaining, started_at } = action.payload;
       state.currentAttempt = {
         attempt_id,
         quiz_id,
         started_at,
       };
       state.questions = questions;
-      state.timeRemaining = time_per_question;
+      state.timeRemaining = time_remaining;
       state.currentQuestionIndex = 0;
       state.answers = {};
       state.tabSwitches = 0;
     },
     resumeAttempt: (state, action) => {
-      const { attempt_id, quiz_id, questions, time_per_question, current_question_index, answers } = action.payload;
+      const { attempt_id, quiz_id, questions, time_remaining, current_question_index, answers } = action.payload;
       state.currentAttempt = { attempt_id, quiz_id };
       state.questions = questions;
-      state.timeRemaining = time_per_question;
+      state.timeRemaining = time_remaining;
       state.currentQuestionIndex = current_question_index;
       state.answers = answers || {};
     },
@@ -40,24 +40,24 @@ const attemptSlice = createSlice({
       state.answers[questionId] = answer;
     },
     nextQuestion: (state, action) => {
-      const { timePerQuestion } = action.payload;
+
       if (state.currentQuestionIndex < state.questions.length - 1) {
         state.currentQuestionIndex += 1;
-        state.timeRemaining = timePerQuestion;
+
       }
     },
     prevQuestion: (state, action) => {
-      const { timePerQuestion } = action.payload;
+
       if (state.currentQuestionIndex > 0) {
         state.currentQuestionIndex -= 1;
-        state.timeRemaining = timePerQuestion;
+
       }
     },
     goToQuestion: (state, action) => {
-      const { index, timePerQuestion } = action.payload;
+      const { index } = action.payload;
       if (index >= 0 && index < state.questions.length) {
         state.currentQuestionIndex = index;
-        state.timeRemaining = timePerQuestion;
+
       }
     },
     decrementTime: (state) => {

@@ -56,16 +56,12 @@ const AttemptPage = () => {
   useAutoSave();
 
   const currentQuestion = questions[currentIndex];
-  const timePerQuestion = quiz?.time_per_question || 60;
+  
 
-  // Handle time up for current question
+  // Handle time up for entire quiz
   const handleTimeUp = useCallback(() => {
-    if (currentIndex < questions.length - 1) {
-      dispatch(nextQuestion({ timePerQuestion }));
-    } else {
-      handleSubmit();
-    }
-  }, [currentIndex, questions.length, timePerQuestion, dispatch]);
+    handleSubmit();
+  }, [dispatch]);
 
   const { formattedTime, isExpired } = useTimer(handleTimeUp, !!currentAttempt);
 
@@ -93,7 +89,7 @@ const AttemptPage = () => {
             attempt_id: data.attempt_id,
             quiz_id: quizId,
             questions: data.questions,
-            time_per_question: data.time_per_question,
+            time_remaining: data.time_remaining,
             current_question_index: data.current_question_index,
             answers: data.answers,
           }));
@@ -108,7 +104,7 @@ const AttemptPage = () => {
               attempt_id: result.attempt_id,
               quiz_id: quizId,
               questions: result.questions,
-              time_per_question: result.time_per_question,
+              time_remaining: result.time_remaining,
               started_at: result.started_at,
             }));
           } catch (startError) {
@@ -122,6 +118,7 @@ const AttemptPage = () => {
         }
       } catch (error) {
         console.error('Failed to initialize attempt:', error);
+        alert(error?.data?.detail || error?.message || 'Failed to initialize attempt. Maybe max attempts reached?');
         navigate('/student/quizzes');
       } finally {
         setIsStarting(false);
@@ -145,15 +142,15 @@ const AttemptPage = () => {
   };
 
   const handleNext = () => {
-    dispatch(nextQuestion({ timePerQuestion }));
+    dispatch(nextQuestion());
   };
 
   const handlePrev = () => {
-    dispatch(prevQuestion({ timePerQuestion }));
+    dispatch(prevQuestion());
   };
 
   const handleGoTo = (index) => {
-    dispatch(goToQuestion({ index, timePerQuestion }));
+    dispatch(goToQuestion({ index }));
   };
 
   const handleSubmit = async () => {
