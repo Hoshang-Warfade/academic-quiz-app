@@ -1,7 +1,13 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useCreateQuizMutation } from '../../api/quizApi';
 import { ArrowLeft, Plus, AlertCircle } from 'lucide-react';
+import QuizAssignment from '../../components/QuizAssignment';
+
+function getLocalMinTime() {
+  const tzOffset = (new Date()).getTimezoneOffset() * 60000;
+  return new Date(Date.now() - tzOffset).toISOString().slice(0, 16);
+}
 
 const CreateQuiz = () => {
   const navigate = useNavigate();
@@ -20,6 +26,9 @@ const CreateQuiz = () => {
     shuffle_options: true,
   });
 
+  const [showAssign, setShowAssign] = useState(false);
+  const [createdQuizId, setCreatedQuizId] = useState(null);
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     setFormData((prev) => ({
@@ -28,11 +37,7 @@ const CreateQuiz = () => {
     }));
   };
 
-  const getLocalMinTime = () => {
-    const tzOffset = (new Date()).getTimezoneOffset() * 60000;
-    return new Date(Date.now() - tzOffset).toISOString().slice(0, 16);
-  };
-  const minDateTime = getLocalMinTime();
+  const minDateTime = useMemo(() => getLocalMinTime(), []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -46,8 +51,9 @@ const CreateQuiz = () => {
         scheduled_start: formData.scheduled_start ? formData.scheduled_start + ":00" : null,
         scheduled_end: formData.scheduled_end ? formData.scheduled_end + ":00" : null,
       }).unwrap();
-
-      navigate(`/teacher/quiz/${result._id}/questions`);
+      setCreatedQuizId(result._id);
+      setShowAssign(true);
+      // Do not navigate yet
     } catch (err) {
       setError(typeof err.data?.detail === 'string' ? err.data.detail : (Array.isArray(err.data?.detail) ? err.data.detail.map(d => d.msg).join(', ') : 'Failed to create quiz'));
     }
@@ -223,6 +229,9 @@ const CreateQuiz = () => {
           </form>
         </div>
       </main>
+      {showAssign && createdQuizId && (
+        <QuizAssignment quizId={createdQuizId} onClose={() => { setShowAssign(false); navigate(`/teacher/quiz/${createdQuizId}/questions`); }} />
+      )}
     </div>
   );
 };
