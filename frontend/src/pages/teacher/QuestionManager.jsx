@@ -53,7 +53,7 @@ const deleteQuestionApi = async (id) => {
 };
 
 const deleteAllQuestionsApi = async (quizId) => {
-  const response = await fetch(`http://localhost:8000/questions/quiz/${quizId}`, {
+  const response = await fetch(`${API_URL}/questions/quiz/${quizId}`, {
     method: 'DELETE',
     headers: getAuthHeaders()
   });
@@ -62,7 +62,7 @@ const deleteAllQuestionsApi = async (quizId) => {
 };
 
 const getQuestionsApi = async (quizId) => {
-  const response = await fetch(`http://localhost:8000/questions/quiz/${quizId}`, {
+  const response = await fetch(`${API_URL}/questions/quiz/${quizId}`, {
     headers: getAuthHeaders()
   });
   if (!response.ok) throw new Error('Failed to fetch');
