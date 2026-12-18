@@ -7,6 +7,7 @@ class QuestionType(str, Enum):
     MCQ = "mcq"
     TRUE_FALSE = "true_false"
     FILL_BLANK = "fill_blank"
+    DESCRIPTIVE = "descriptive"
 
 
 class Difficulty(str, Enum):
@@ -17,9 +18,10 @@ class Difficulty(str, Enum):
 
 class QuestionBase(BaseModel):
     text: str = Field(default="", max_length=1000)
-    type: str = Field(default="mcq")  # Fallback
+    type: QuestionType = QuestionType.MCQ
     options: Optional[List[str]] = []
-    correct_answer: str = Field(default="")
+    correct_answer: str = Field(default="", max_length=1000)
+    rubric: str = Field(default="", max_length=1000)
     marks: int = Field(default=1, ge=1, le=10)
     difficulty: Difficulty = Difficulty.MEDIUM
     description: Optional[str] = None
@@ -34,9 +36,10 @@ class QuestionCreate(QuestionBase):
 
 class QuestionUpdate(BaseModel):
     text: Optional[str] = Field(None, max_length=1000)
-    type: Optional[str] = None
+    type: Optional[QuestionType] = None
     options: Optional[List[str]] = None
-    correct_answer: Optional[str] = None
+    correct_answer: Optional[str] = Field(None, max_length=1000)
+    rubric: Optional[str] = Field(None, max_length=1000)
     marks: Optional[int] = Field(None, ge=1, le=10)
     difficulty: Optional[Difficulty] = None
 

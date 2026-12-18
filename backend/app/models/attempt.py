@@ -70,8 +70,8 @@ class AttemptResumeResponse(AttemptStartResponse):
 
 class SaveAnswerRequest(BaseModel):
     question_id: str
-    answer: str
-    time_taken: int = 0
+    answer: str = Field(max_length=1000)
+    time_taken: int = Field(default=0, ge=0, strict=True)
 
 
 class SubmitRequest(BaseModel):

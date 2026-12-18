@@ -9,22 +9,20 @@ const TeacherDisputes = () => {
   const navigate = useNavigate();
   const [selectedQuiz, setSelectedQuiz] = useState('');
   const [expandedDispute, setExpandedDispute] = useState(null);
-  const [resolutionAction, setResolutionAction] = useState({ type: 'reject', update: 'none', bonus: 1 });
+  const [resolutionAction, setResolutionAction] = useState({ type: 'reject', update: 'none' });
 
-  const { data: quizzesData } = useGetQuizzesQuery({ limit: 100 });
-  const quizzes = quizzesData?.quizzes || [];
+  const { data: quizzes = [] } = useGetQuizzesQuery();
 
   const { data: disputes, isLoading, error } = useGetPendingDisputesQuery(selectedQuiz || undefined);
   const [resolveDispute, { isLoading: isResolving }] = useResolveDisputeMutation();
 
-  const handleResolve = async (disputeId, action, correctionType, bonusMarks) => {
+  const handleResolve = async (disputeId, action, correctionType) => {
     try {
       await resolveDispute({
         disputeId,
         resolution: {
           action,
-          correction_type: correctionType,
-          bonus_marks: Number(bonusMarks) || 0
+          correction_type: correctionType
         }
       }).unwrap();
       setExpandedDispute(null);
@@ -206,20 +204,6 @@ const TeacherDisputes = () => {
                                   <div className="flex-1">
                                     <p className="font-medium text-sm">Award Bonus Marks</p>
                                     <p className="text-xs text-gray-500">Give everyone full marks for this question</p>
-                                    {resolutionAction.update === 'bonus' && (
-                                      <div className="mt-2">
-                                        <input 
-                                          type="number" 
-                                          min="1" 
-                                          max="10" 
-                                          className="input text-sm py-1 px-2 w-20"
-                                          placeholder="Marks"
-                                          value={resolutionAction.bonus}
-                                          onChange={(e) => setResolutionAction({...resolutionAction, bonus: e.target.value})}
-                                        />
-                                        <span className="text-xs ml-2">Points</span>
-                                      </div>
-                                    )}
                                   </div>
                                 </label>
                               </div>
@@ -233,12 +217,12 @@ const TeacherDisputes = () => {
                             disabled={isResolving}
                             onClick={() => handleResolve(
                               dispute._id, 
-                              resolutionAction.type, 
-                              resolutionAction.type === 'accept' && resolutionAction.update !== 'none' ? resolutionAction.update : null,
-                              resolutionAction.bonus
+                              dispute.status === 'processing' ? dispute.action : resolutionAction.type,
+                              dispute.status === 'processing' ? dispute.correction_type :
+                                resolutionAction.type === 'accept' && resolutionAction.update !== 'none' ? resolutionAction.update : null
                             )}
                           >
-                            {isResolving ? 'Processing...' : resolutionAction.type === 'accept' ? 'Accept & Apply Correction' : 'Reject Dispute'}
+                            {isResolving ? 'Processing...' : dispute.status === 'processing' ? 'Retry saved decision' : resolutionAction.type === 'accept' ? 'Accept & Apply Correction' : 'Reject Dispute'}
                           </button>
                         </div>
                       </div>

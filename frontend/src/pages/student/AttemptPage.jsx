@@ -4,7 +4,6 @@ import { useDispatch, useSelector } from 'react-redux';
 import {
   useStartAttemptMutation,
   useCheckAttemptQuery,
-  useSaveAnswerMutation,
   useSubmitAttemptMutation,
 } from '../../api/attemptApi';
 import { useGetQuizQuery } from '../../api/quizApi';
@@ -43,6 +42,8 @@ const AttemptPage = () => {
 
   const [isStarting, setIsStarting] = useState(true);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const submittingRef = useRef(false);
   const initAttemptStartedRef = useRef(false);
 
   const { data: quiz } = useGetQuizQuery(quizId);
@@ -58,12 +59,28 @@ const AttemptPage = () => {
   const currentQuestion = questions[currentIndex];
   
 
-  // Handle time up for entire quiz
-  const handleTimeUp = useCallback(() => {
-    handleSubmit();
-  }, [dispatch]);
+  const handleSubmit = useCallback(async () => {
+    if (!currentAttempt?.attempt_id || submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitError('');
+    try {
+      const result = await submitAttemptMutation({
+        attemptId: currentAttempt.attempt_id,
+        answers,
+      }).unwrap();
+      dispatch(clearAttempt());
+      navigate(`/student/result/${result.result_id}`);
+    } catch (error) {
+      setShowSubmitConfirm(false);
+      setSubmitError(typeof error?.data?.detail === 'string'
+        ? error.data.detail
+        : 'Submission could not be confirmed. Select Submit Quiz to retry.');
+    } finally {
+      submittingRef.current = false;
+    }
+  }, [answers, currentAttempt?.attempt_id, dispatch, navigate, submitAttemptMutation]);
 
-  const { formattedTime, isExpired } = useTimer(handleTimeUp, !!currentAttempt);
+  useTimer(handleSubmit, !!currentAttempt);
 
   // Initialize attempt
   useEffect(() => {
@@ -153,22 +170,6 @@ const AttemptPage = () => {
     dispatch(goToQuestion({ index }));
   };
 
-  const handleSubmit = async () => {
-    if (!currentAttempt?.attempt_id) return;
-
-    try {
-      const result = await submitAttemptMutation({
-        attemptId: currentAttempt.attempt_id,
-        answers,
-      }).unwrap();
-
-      dispatch(clearAttempt());
-      navigate(`/student/result/${result.result_id}`);
-    } catch (error) {
-      console.error('Submit failed:', error);
-    }
-  };
-
   if (isStarting) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -211,7 +212,7 @@ const AttemptPage = () => {
           <div className="bg-white rounded-xl p-6 max-w-md mx-4">
             <h3 className="text-xl font-bold mb-2">Submit Quiz?</h3>
             <p className="text-gray-600 mb-4">
-              You have answered {Object.keys(answers).length} out of {questions.length} questions.
+              You have answered {Object.values(answers).filter(answer => answer.trim()).length} out of {questions.length} questions.
               Are you sure you want to submit?
             </p>
             <div className="flex gap-3">
@@ -243,6 +244,8 @@ const AttemptPage = () => {
           <ProgressBar current={currentIndex + 1} total={questions.length} />
         </div>
       </header>
+
+      {submitError && <p className="mx-auto max-w-4xl px-4 pt-3 text-red-700" role="alert">{submitError}</p>}
 
       {/* Question */}
       <main className="page-main max-w-4xl">

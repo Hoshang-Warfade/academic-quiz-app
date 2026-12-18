@@ -148,10 +148,12 @@ async def get_admin_dashboard(
     total_quizzes = await db.quizzes.count_documents({})
     active_quizzes = await db.quizzes.count_documents({"status": "active"})
     total_attempts = await db.attempts.count_documents({})
-    total_results = await db.results.count_documents({})
+    total_results = await db.results.count_documents({"grading_status": {"$ne": "pending_review"}})
 
     recent_quizzes = await db.quizzes.find({}).sort("created_at", -1).limit(5).to_list(None)
-    recent_results = await db.results.find({}).sort("created_at", -1).limit(5).to_list(None)
+    recent_results = await db.results.find(
+        {"grading_status": {"$ne": "pending_review"}}, {"descriptive_reviews": 0}
+    ).sort("created_at", -1).limit(5).to_list(None)
 
     return {
         "stats": {
@@ -183,6 +185,7 @@ async def get_admin_analytics(
                 "from": "results",
                 "localField": "_id",
                 "foreignField": "quiz_id",
+                "pipeline": [{"$match": {"grading_status": {"$ne": "pending_review"}}}],
                 "as": "quiz_results"
             }
         },
@@ -256,6 +259,7 @@ async def export_system_activity(
     
     # Simple pipeline to get all attempts/results flattened
     pipeline = [
+        {"$match": {"grading_status": {"$ne": "pending_review"}}},
         {"$lookup": {"from": "users", "localField": "student_id", "foreignField": "_id", "as": "user"}},
         {"$unwind": {"path": "$user", "preserveNullAndEmptyArrays": True}},
         {"$lookup": {"from": "quizzes", "localField": "quiz_id", "foreignField": "_id", "as": "quiz"}},

@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict
+from pydantic import BaseModel, Field, model_validator
+from typing import Optional, List, Dict, Literal
 from datetime import datetime
 
 
@@ -7,9 +7,10 @@ class QuestionResult(BaseModel):
     question_id: str
     question_text: str
     given_answer: Optional[str] = None
-    correct_answer: str
+    correct_answer: str | None = None
     is_correct: bool
-    marks_obtained: int
+    marks_obtained: int | None
+    review_status: Literal["pending", "approved", "overridden", "unanswered"] | None = None
     marks_total: int
     time_taken: int = 0
 
@@ -24,10 +25,12 @@ class ResultInDB(ResultBase):
     id: str = Field(..., alias="_id")
     quiz_title: Optional[str] = None
     total_marks: int
-    obtained_marks: int
-    percentage: float
+    obtained_marks: int | None
+    percentage: float | None
+    grading_status: Literal["pending_review", "final"] = "final"
     correct_count: int
     wrong_count: int
+    partial_count: int = 0
     unanswered_count: int
     time_taken_total: int  # total seconds
     question_results: List[QuestionResult]
@@ -48,8 +51,9 @@ class ResultSummary(BaseModel):
     quiz_id: str
     quiz_title: str
     total_marks: int
-    obtained_marks: int
-    percentage: float
+    obtained_marks: int | None
+    percentage: float | None
+    grading_status: Literal["pending_review", "final"] = "final"
     created_at: datetime
     is_deleted: bool = False
 
@@ -73,11 +77,16 @@ class LeaderboardResponse(BaseModel):
     entries: List[LeaderboardEntry]
 
 
+class DescriptiveApproval(BaseModel):
+    marks: int = Field(ge=0, le=10, strict=True)
+
+
 class VoteCreate(BaseModel):
     question_id: str
     quiz_id: str
-    reason: Optional[str] = Field(None, max_length=500)
-    dispute_type: Optional[str] = Field(default="other") # "wrong_answer", "no_correct", "multiple_correct", "question_wrong", "other"
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+    dispute_type: Literal["wrong_answer", "no_correct", "multiple_correct", "question_wrong", "other"] = "other"
+
 
 class VoteInDB(BaseModel):
     id: str = Field(..., alias="_id")
@@ -102,6 +111,8 @@ class DisputeListResponse(BaseModel):
     reason: Optional[str] = None
     dispute_type: str = "other"
     status: str = "pending"
+    action: Optional[str] = None
+    correction_type: Optional[str] = None
     created_at: datetime
     
     # Joined fields
@@ -113,9 +124,14 @@ class DisputeListResponse(BaseModel):
         populate_by_name = True
 
 class DisputeResolve(BaseModel):
-    action: str  # "accept" or "reject"
-    correction_type: Optional[str] = None  # "remove" or "bonus"
-    bonus_marks: Optional[int] = None
+    action: Literal["accept", "reject"]
+    correction_type: Literal["remove", "bonus"] | None = None
+
+    @model_validator(mode="after")
+    def check_resolution(self):
+        if self.action == "reject" and self.correction_type is not None:
+            raise ValueError("Rejected disputes cannot apply a correction")
+        return self
 
 
 class CorrectionRequest(BaseModel):

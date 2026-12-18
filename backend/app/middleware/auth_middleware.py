@@ -1,8 +1,7 @@
-from app.utils.timezone import get_ist_now
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 
 from app.config import get_settings
@@ -16,25 +15,23 @@ security = HTTPBearer()
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """Create JWT access token."""
     to_encode = data.copy()
-    expire = get_ist_now() + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def decode_token(token: str) -> TokenData:
+def decode_token(token: str) -> str:
     """Decode and validate JWT token."""
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options={"require_exp": True})
         user_id: str = payload.get("sub")
-        email: str = payload.get("email")
-        role: str = payload.get("role")
 
         if user_id is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token payload"
             )
-        return TokenData(user_id=user_id, email=email, role=UserRole(role))
+        return user_id
     except JWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -47,18 +44,18 @@ async def get_current_user(
 ) -> TokenData:
     """Get current user from JWT token."""
     token = credentials.credentials
-    token_data = decode_token(token)
+    user_id = decode_token(token)
 
     # Verify user still exists and is active
     db = get_db()
-    user = await db.users.find_one({"_id": token_data.user_id, "is_active": True})
+    user = await db.users.find_one({"_id": user_id, "is_active": True})
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive"
         )
 
-    return token_data
+    return TokenData(user_id=user_id, email=user["email"], role=UserRole(user["role"]))
 
 
 def require_roles(allowed_roles: List[UserRole]):

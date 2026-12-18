@@ -14,15 +14,17 @@ export const useTimer = (onTimeUp, isActive = true) => {
     }
   }, []);
 
+  const running = isActive && timeRemaining > 0;
+
   useEffect(() => {
-    if (isActive && timeRemaining > 0) {
+    if (running) {
       intervalRef.current = setInterval(() => {
         dispatch(decrementTime());
       }, 1000);
     }
 
     return clearTimer;
-  }, [isActive, dispatch, clearTimer]);
+  }, [running, dispatch, clearTimer]);
 
   useEffect(() => {
     if (timeRemaining === 0 && isActive && onTimeUp) {

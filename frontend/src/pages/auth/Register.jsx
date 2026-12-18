@@ -10,7 +10,6 @@ const Register = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [role, setRole] = useState('student');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
 
@@ -61,7 +60,6 @@ const Register = () => {
         name: name.trim(),
         email: email.trim(),
         password,
-        role,
       }).unwrap();
       setSuccess(true);
       setTimeout(() => navigate('/login'), 2000);
@@ -142,19 +140,6 @@ const Register = () => {
                   placeholder={email ? '' : 'you@example.com'}
                 />
               </div>
-            </div>
-
-            <div>
-              <label htmlFor="role" className="label">I am a...</label>
-              <select
-                id="role"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="input-field"
-              >
-                <option value="student">Student</option>
-                <option value="teacher">Teacher</option>
-              </select>
             </div>
 
             <div>
