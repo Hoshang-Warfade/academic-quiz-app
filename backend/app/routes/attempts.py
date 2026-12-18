@@ -18,19 +18,14 @@ router = APIRouter()
 @router.post("/start", response_model=AttemptStartResponse)
 async def start_quiz_attempt(
     data: AttemptCreate,
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(require_student)
 ):
     """Start a new quiz attempt."""
-    # Only students can take quizzes
-    if current_user.role != UserRole.STUDENT:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only students can take quizzes"
-        )
-
     try:
         attempt = await start_attempt(data.quiz_id, current_user.user_id)
         return attempt
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -41,11 +36,14 @@ async def start_quiz_attempt(
 @router.get("/resume/{quiz_id}", response_model=AttemptResumeResponse)
 async def resume_quiz_attempt(
     quiz_id: str,
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(require_student)
 ):
     """Resume an in-progress attempt."""
     # Get in-progress attempt
-    attempt = await get_in_progress_attempt(current_user.user_id, quiz_id)
+    try:
+        attempt = await get_in_progress_attempt(current_user.user_id, quiz_id)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     if not attempt:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -54,6 +52,8 @@ async def resume_quiz_attempt(
 
     try:
         return await resume_attempt(attempt["_id"], current_user.user_id)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -64,10 +64,13 @@ async def resume_quiz_attempt(
 @router.get("/check/{quiz_id}")
 async def check_attempt_status(
     quiz_id: str,
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(require_student)
 ):
     """Check if student has an in-progress attempt for a quiz."""
-    attempt = await get_in_progress_attempt(current_user.user_id, quiz_id)
+    try:
+        attempt = await get_in_progress_attempt(current_user.user_id, quiz_id)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     return {
         "has_in_progress": attempt is not None,
         "attempt_id": attempt["_id"] if attempt else None
@@ -78,7 +81,7 @@ async def check_attempt_status(
 async def save_attempt_answer(
     attempt_id: str,
     data: SaveAnswerRequest,
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(require_student)
 ):
     """Save an answer during the attempt (auto-save)."""
     try:
@@ -95,6 +98,8 @@ async def save_attempt_answer(
                 detail="Failed to save answer"
             )
         return {"status": "success", "message": "Answer saved"}
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -106,7 +111,7 @@ async def save_attempt_answer(
 async def update_progress(
     attempt_id: str,
     index: int,
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(require_student)
 ):
     """Update current question index."""
     success = await update_question_index(attempt_id, current_user.user_id, index)
@@ -121,7 +126,7 @@ async def update_progress(
 @router.post("/{attempt_id}/tab-switch")
 async def report_tab_switch(
     attempt_id: str,
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(require_student)
 ):
     """Report a tab switch (anti-cheating)."""
     count = await record_tab_switch(attempt_id, current_user.user_id)
@@ -132,7 +137,7 @@ async def report_tab_switch(
 async def submit_quiz_attempt(
     attempt_id: str,
     data: Optional[SubmitRequest] = None,
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(require_student)
 ):
     """Submit the quiz attempt."""
     try:
@@ -141,11 +146,14 @@ async def submit_quiz_attempt(
         return {
             "status": "success",
             "result_id": result["_id"],
+            "grading_status": result.get("grading_status", "final"),
             "score": result["obtained_marks"],
             "total": result["total_marks"],
             "percentage": result["percentage"],
             "badges_earned": result["badges_earned"]
         }
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -1,7 +1,7 @@
 import clsx from 'clsx';
 
 const QuestionCard = ({ question, selectedAnswer, onAnswerSelect, showResult = false }) => {
-  const { _id, text, type, options, correct_answer, marks } = question;
+  const { text, type, options, correct_answer, marks } = question;
 
   const renderOptions = () => {
     if (type === 'mcq' || type === 'true_false') {
@@ -34,6 +34,23 @@ const QuestionCard = ({ question, selectedAnswer, onAnswerSelect, showResult = f
             );
           })}
         </div>
+      );
+    }
+
+    if (type === 'descriptive') {
+      return (
+        <label className="block">
+          <span className="text-sm font-medium">Your answer</span>
+          <textarea
+            value={selectedAnswer || ''}
+            onChange={(event) => onAnswerSelect(event.target.value)}
+            disabled={showResult}
+            maxLength={1000}
+            rows={5}
+            className="input-field mt-1"
+          />
+          <span className="text-sm text-gray-500">{selectedAnswer?.length || 0}/1000 characters</span>
+        </label>
       );
     }
 

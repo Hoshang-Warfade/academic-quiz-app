@@ -5,15 +5,16 @@ import { useSelector } from 'react-redux';
 import { selectCurrentUser } from '../../store/authSlice';
 import BadgeDisplay from '../../components/BadgeDisplay';
 import Leaderboard from '../../components/Leaderboard';
+import DescriptiveReview from '../../components/DescriptiveReview';
 import { ArrowLeft, CheckCircle, XCircle, MinusCircle, Trophy, Clock, Target, AlertTriangle } from 'lucide-react';
 
 const ResultPage = () => {
   const { resultId } = useParams();
   const user = useSelector(selectCurrentUser);
-  const { data: result, isLoading, error } = useGetResultQuery(resultId);
+  const { data: result, isLoading, error, refetch } = useGetResultQuery(resultId);
   const { data: leaderboard } = useGetLeaderboardQuery(
     { quizId: result?.quiz_id, limit: 10 },
-    { skip: !result?.quiz_id }
+    { skip: !result?.quiz_id || result.grading_status === 'pending_review' }
   );
   
   const [voteDispute, { isLoading: isDisputing }] = useVoteDisputeMutation();
@@ -85,7 +86,8 @@ const ResultPage = () => {
     return { letter: 'F', color: 'text-red-600' };
   };
 
-  const grade = getGrade(result.percentage);
+  const pending = result.grading_status === 'pending_review';
+  const grade = pending ? null : getGrade(result.percentage);
   const role = user?.role;
   const backPath = role === 'admin' ? '/admin/results' : role === 'teacher' ? '/teacher/results' : '/student';
   const backLabel = role === 'admin' || role === 'teacher' ? 'Back to Results' : 'Back to Dashboard';
@@ -105,6 +107,14 @@ const ResultPage = () => {
       </header>
 
       <main className="page-main max-w-4xl space-y-6">
+        {role === 'teacher' && result.descriptive_count > 0 && <DescriptiveReview resultId={resultId} />}
+        {pending ? (
+          <section className="card space-y-3">
+            <h2 className="text-xl font-bold">Pending teacher review</h2>
+            <p>{result.pending_review_count} descriptive answer(s) remaining. The final score will appear after review.</p>
+            <button className="btn-secondary" type="button" onClick={refetch}>Refresh status</button>
+          </section>
+        ) : (<>
         {/* Score Card */}
         <div className="card text-center">
           <div className="mb-6">
@@ -142,6 +152,7 @@ const ResultPage = () => {
               <p className="text-sm text-gray-500">Skipped</p>
             </div>
           </div>
+          {result.partial_count > 0 && <p className="mt-4 text-sm text-gray-600">Partial credit: {result.partial_count} question(s)</p>}
         </div>
 
         {/* Badges */}
@@ -190,7 +201,7 @@ const ResultPage = () => {
                           {qr.given_answer || '(Not answered)'}
                         </span>
                       </p>
-                      {!qr.is_correct && (
+                      {!qr.is_correct && qr.correct_answer && (
                         <p>
                           <span className="text-gray-500">Correct answer: </span>
                           <span className="text-green-600">{qr.correct_answer}</span>
@@ -211,6 +222,7 @@ const ResultPage = () => {
               ))}
             </div>
           </div>
+        </>)}
         </main>
       </div>
 

@@ -1,6 +1,10 @@
 from typing import Optional, List
 import uuid
 import io
+import csv
+import logging
+
+from starlette.concurrency import run_in_threadpool
 import pandas as pd
 
 from app.database import get_db
@@ -9,6 +13,10 @@ from app.models.question import (
     QuestionType, Difficulty, CSVUploadResponse
 )
 from app.services.quiz_service import update_question_count
+
+MAX_CSV_BYTES = 1024 * 1024
+MAX_CSV_ROWS = 500
+logger = logging.getLogger(__name__)
 
 
 async def create_question(question_data: QuestionCreate) -> QuestionResponse:
@@ -32,6 +40,7 @@ async def create_question(question_data: QuestionCreate) -> QuestionResponse:
         "type": question_data.type.value if hasattr(question_data.type, "value") else question_data.type,
         "options": options,
         "correct_answer": question_data.correct_answer,
+        "rubric": question_data.rubric,
         "marks": question_data.marks,
         "difficulty": question_data.difficulty.value if hasattr(question_data.difficulty, "value") else question_data.difficulty,
         "vote_count": 0,
@@ -39,6 +48,7 @@ async def create_question(question_data: QuestionCreate) -> QuestionResponse:
         "is_published": False
     }
 
+    validate_descriptive_question(question_doc)
     await db.questions.insert_one(question_doc)
 
     # Update quiz question count
@@ -51,6 +61,7 @@ async def create_question(question_data: QuestionCreate) -> QuestionResponse:
         type=QuestionType(question_doc["type"]),
         options=question_doc["options"],
         correct_answer=question_doc["correct_answer"],
+        rubric=question_doc["rubric"],
         marks=question_doc["marks"],
         difficulty=Difficulty(question_doc["difficulty"]),
         vote_count=question_doc["vote_count"],
@@ -80,6 +91,7 @@ async def get_questions_by_quiz(quiz_id: str) -> List[QuestionResponse]:
             type=QuestionType(q["type"]),
             options=q.get("options"),
             correct_answer=q["correct_answer"],
+            rubric=q.get("rubric", ""),
             marks=q["marks"],
             difficulty=Difficulty(q["difficulty"]),
             vote_count=q.get("vote_count", 0),
@@ -99,6 +111,10 @@ def is_question_complete(q: dict) -> bool:
         return False
     
     q_type = q.get("type", "mcq")
+    if q_type not in {kind.value for kind in QuestionType}:
+        return False
+    if type(q.get("marks")) is not int or not 1 <= q["marks"] <= 10:
+        return False
     correct_ans = q.get("correct_answer")
     options = q.get("options", [])
     
@@ -108,47 +124,30 @@ def is_question_complete(q: dict) -> bool:
     if q_type == "mcq":
         if not isinstance(options, list) or len(options) != 4:
             return False
-        if any(not str(opt).strip() for opt in options):
+        if any(not str(opt).strip() for opt in options) or len({str(opt).strip().casefold() for opt in options}) != 4:
             return False
         if correct_ans not in options:
             return False
+    if q_type == "true_false":
+        return str(correct_ans).strip().casefold() in {"true", "false"}
             
     return True
 
-async def get_questions_for_attempt(quiz_id: str, shuffle: bool = False) -> List[QuestionForAttempt]:
-    """Get questions for student attempt (without correct answers)."""
-    db = get_db()
+def validate_descriptive_question(question: dict) -> None:
+    if question["type"] == QuestionType.DESCRIPTIVE and not is_question_complete(question):
+        raise ValueError("Descriptive questions require a question, reference answer and valid marks")
 
-    # Build aggregation pipeline
-    # Do not include discarded questions in new attempts
-    pipeline = [
-        {"$match": {
-            "quiz_id": quiz_id,
-            "is_discarded": {"$ne": True}
-        }}
-    ]
 
+async def get_questions_for_attempt(quiz_id: str, shuffle: bool = False) -> list[dict]:
+    """Load grading data for an attempt. The attempt service projects public fields."""
+    from random import shuffle as shuffle_in_place
+
+    questions = await get_db().questions.find({
+        "quiz_id": quiz_id, "is_discarded": {"$ne": True}, "is_published": {"$ne": False},
+    }).to_list(None)
+    questions = [q for q in questions if is_question_complete(q)]
     if shuffle:
-        pipeline.append({"$sample": {"size": 1000}})  # shuffle
-
-    cursor = db.questions.aggregate(pipeline)
-    questions = []
-    async for q in cursor:
-        if not is_question_complete(q):
-            continue
-            
-        # Treat None (old questions) and True as published; only explicitly False means drafted.
-        if q.get("is_published") is False:
-            continue
-        
-        questions.append(QuestionForAttempt(
-            _id=q["_id"],
-            text=q["text"],
-            type=QuestionType(q["type"]),
-            options=q.get("options"),
-            marks=q["marks"]
-        ))
-
+        shuffle_in_place(questions)
     return questions
 
 
@@ -170,26 +169,13 @@ async def update_question(
         raise PermissionError("Not authorized to update this question")
 
     # Build update dict
-    update_dict = {}
-    for field, value in update_data.model_dump(exclude_unset=True).items():
-        if value is not None:
-            if field == "difficulty":
-                update_dict[field] = value.value
-            else:
-                update_dict[field] = value
+    update_dict = update_data.model_dump(mode="json", exclude_unset=True, exclude_none=True)
 
     if not update_dict:
         return QuestionResponse(**question)
 
+    validate_descriptive_question({**question, **update_dict})
     await db.questions.update_one({"_id": question_id}, {"$set": update_dict})
-
-    # Ensure past attempts are re-graded
-    try:
-        from app.services.scoring_service import recalculate_all_results_for_quiz
-        import asyncio
-        asyncio.create_task(recalculate_all_results_for_quiz(question["quiz_id"]))
-    except Exception as e:
-        pass
 
     updated = await get_question_by_id(question_id)
     return QuestionResponse(
@@ -199,6 +185,7 @@ async def update_question(
         type=QuestionType(updated["type"]),
         options=updated.get("options"),
         correct_answer=updated["correct_answer"],
+        rubric=updated.get("rubric", ""),
         marks=updated["marks"],
         difficulty=Difficulty(updated["difficulty"]),
         vote_count=updated.get("vote_count", 0),
@@ -222,10 +209,13 @@ async def delete_question(question_id: str, user_id: str) -> bool:
     if not quiz or quiz["created_by"] != user_id:
         raise PermissionError("Not authorized to delete this question")
 
+    if question.get("is_bonus") or question.get("is_discarded"):
+        raise ValueError("Corrected questions are retained for grading history")
+
     quiz_id = question["quiz_id"]
     if question.get("is_published"):
         # Soft delete: stages for deletion on next publish
-        result = await db.questions.update_one({"_id": question_id}, {"$set": {"marked_for_deletion": True}})
+        result = await db.questions.update_one({"_id": question_id, "correction_vote_id": {"$exists": False}}, {"$set": {"marked_for_deletion": True}})
         modified = result.modified_count > 0
     else:
         # Non-published draft can be hard-deleted right away
@@ -239,109 +229,124 @@ async def delete_question(question_id: str, user_id: str) -> bool:
     return False
 
 
-async def bulk_upload_questions(
-    quiz_id: str,
-    csv_content: bytes,
-    user_id: str
-) -> CSVUploadResponse:
-    """Bulk upload questions from CSV."""
-    db = get_db()
+CSV_REQUIRED_HEADERS = {"text", "type", "correct_answer"}
+CSV_OPTIONAL_HEADERS = {"options", "marks", "difficulty", "description", "explanation"}
 
-    # Verify quiz ownership
+
+def parse_question_csv(content: bytes) -> tuple[list[tuple[int, dict]], list[tuple[int, str]]]:
+    if len(content) > MAX_CSV_BYTES:
+        raise ValueError("CSV must be at most 1 MiB")
+    reader = csv.reader(io.StringIO(content.decode("utf-8-sig"), newline=""), strict=True)
+    headers = next(reader, [])
+    if not CSV_REQUIRED_HEADERS.issubset(headers) or len(headers) != len(set(headers)):
+        raise ValueError("CSV requires distinct text, type and correct_answer headers")
+    if set(headers) - CSV_REQUIRED_HEADERS - CSV_OPTIONAL_HEADERS:
+        raise ValueError("CSV contains unrecognized column names")
+
+    records, row_numbers, errors = [], [], []
+    record_number = 0
+    for cells in reader:
+        if not cells or not any(cell.strip() for cell in cells):
+            continue
+        record_number += 1
+        if record_number > MAX_CSV_ROWS:
+            raise ValueError(f"CSV must contain at most {MAX_CSV_ROWS} question rows")
+        line = reader.line_num
+        if len(cells) != len(headers):
+            errors.append((line, f"Expected {len(headers)} columns, received {len(cells)}"))
+            continue
+        records.append(cells)
+        row_numbers.append(line)
+    # csv validates record widths and provides physical line numbers.
+    # The DataFrame keeps every value as text, including NA and leading zeros.
+    frame = pd.DataFrame(records, columns=headers, dtype=str)
+    rows = zip(row_numbers, frame.to_dict(orient="records"))
+    return list(rows), errors
+
+
+def validate_csv_question(row: dict) -> dict:
+    text = row["text"].strip()
+    key = row["correct_answer"].strip()
+    question_type = row["type"].strip().lower()
+    if not text or not key:
+        raise ValueError("Question text and correct answer are required")
+    if len(text) > 1000 or len(key) > 1000:
+        raise ValueError("Question text and correct answer must each be at most 1000 characters")
+    if question_type not in {"mcq", "true_false", "fill_blank"}:
+        raise ValueError("Type must be mcq, true_false or fill_blank")
+    difficulty = row.get("difficulty", "").strip().lower() or "medium"
+    if difficulty not in {kind.value for kind in Difficulty}:
+        raise ValueError("Difficulty must be easy, medium or hard")
+    marks_text = row.get("marks", "").strip() or "1"
+    if marks_text not in {str(n) for n in range(1, 11)}:
+        raise ValueError("Marks must be a whole number from 1 to 10")
+    options = None
+    if question_type == "mcq":
+        options = [option.strip() for option in row.get("options", "").split("|")]
+        if len(options) != 4 or not all(options) or len({o.casefold() for o in options}) != 4:
+            raise ValueError("MCQ requires four distinct, nonempty options separated by |")
+        if key not in options:
+            raise ValueError("MCQ correct answer must match one option")
+    elif question_type == "true_false":
+        options = ["True", "False"]
+        if key.casefold() not in {"true", "false"}:
+            raise ValueError("True/false correct answer must be True or False")
+        key = key.capitalize()
+    return {
+        "text": text, "type": question_type, "options": options, "correct_answer": key,
+        "marks": int(marks_text), "difficulty": difficulty,
+        "description": row.get("description", "").strip() or None,
+        "explanation": row.get("explanation", "").strip() or None,
+    }
+
+
+def question_identity(question: dict) -> tuple:
+    return (
+        question.get("type"), question.get("text", "").strip().casefold(),
+        str(question.get("correct_answer", "")).strip().casefold(),
+        tuple(sorted(str(option).strip().casefold() for option in question.get("options") or [])),
+    )
+
+
+async def bulk_upload_questions(quiz_id: str, csv_content: bytes, user_id: str) -> CSVUploadResponse:
+    db = get_db()
     quiz = await db.quizzes.find_one({"_id": quiz_id})
     if not quiz:
         raise ValueError("Quiz not found")
     if quiz["created_by"] != user_id:
         raise PermissionError("Not authorized to add questions to this quiz")
-
-    # Parse CSV
     try:
-        df = pd.read_csv(io.BytesIO(csv_content))
-    except Exception as e:
-        return CSVUploadResponse(success_count=0, error_count=1, errors=[f"CSV parse error: {str(e)}"])
+        rows, errors = await run_in_threadpool(parse_question_csv, csv_content)
+    except (ValueError, csv.Error) as exc:
+        return CSVUploadResponse(success_count=0, error_count=1, errors=[f"CSV: {exc}"])
 
-
-
-    success_count = 0
-    error_count = 0
-    errors = []
-
-    for idx, row in df.iterrows():
+    existing = db.questions.find({"quiz_id": quiz_id, "marked_for_deletion": {"$ne": True}})
+    seen = {question_identity(question) async for question in existing}
+    success = 0
+    for line, row in rows:
         try:
-            # Parse question type
-            q_type = str(row.get("type", "mcq")).strip().lower()
-            if q_type not in ["mcq", "true_false", "fill_blank"]:
-                q_type = "mcq"  # fallback for drafting
+            question = validate_csv_question(row)
+            identity = question_identity(question)
+            if identity in seen:
+                raise ValueError("Duplicate question in this quiz")
+        except ValueError as exc:
+            errors.append((line, str(exc)))
+            continue
+        try:
+            await db.questions.insert_one({
+                **question, "_id": str(uuid.uuid4()), "quiz_id": quiz_id,
+                "vote_count": 0, "is_disputed": False, "is_published": False,
+            })
+        except Exception:
+            logger.exception("CSV question insert failed")
+            errors.append((line, "Question could not be saved"))
+            continue
+        seen.add(identity)
+        success += 1
 
-            # Parse options for MCQ
-            options = None
-            if q_type == "mcq":
-                options_str = row.get("options", "")
-                if pd.notna(options_str) and options_str:
-                    options = [o.strip() for o in str(options_str).split("|")]
-                else:
-                    options = []
-            elif q_type == "true_false":
-                options = ["True", "False"]
-
-            # Parse difficulty
-            difficulty = row.get("difficulty", "medium")
-            if pd.isna(difficulty):
-                difficulty = "medium"
-            difficulty = str(difficulty).strip().lower()
-            if difficulty not in ["easy", "medium", "hard"]:
-                difficulty = "medium"
-
-            # Parse marks
-            marks = row.get("marks", 1)
-            if pd.isna(marks):
-                marks = 1
-            marks = int(marks)
-
-            # Parse simple fields
-            description = row.get("description", None)
-            if pd.isna(description):
-                description = None
-            else:
-                description = str(description).strip()
-
-            explanation = row.get("explanation", None)
-            if pd.isna(explanation):
-                explanation = None
-            else:
-                explanation = str(explanation).strip()
-
-            question_doc = {
-                "_id": str(uuid.uuid4()),
-                "quiz_id": quiz_id,
-                "text": str(row.get("text", "")).strip() if pd.notna(row.get("text")) else "",
-                "type": q_type,
-                "options": options,
-                "correct_answer": str(row.get("correct_answer", "")).strip() if pd.notna(row.get("correct_answer")) else "",
-                "marks": marks,
-                "difficulty": difficulty,
-                "description": description,
-                "explanation": explanation,
-                "vote_count": 0,
-                "is_disputed": False,
-                "is_published": False
-            }
-
-            await db.questions.insert_one(question_doc)
-            success_count += 1
-
-        except Exception as e:
-            error_count += 1
-            errors.append(f"Row {idx + 2}: {str(e)}")
-
-    # Update question count
     await update_question_count(quiz_id)
-
-    return CSVUploadResponse(
-        success_count=success_count,
-        error_count=error_count,
-        errors=errors
-    )
+    return CSVUploadResponse(success_count=success, error_count=len(errors),
+                             errors=[f"Row {line}: {detail}" for line, detail in sorted(errors)])
 
 
 async def delete_all_questions_for_quiz(quiz_id: str, user_id: str) -> int:
@@ -360,7 +365,8 @@ async def delete_all_questions_for_quiz(quiz_id: str, user_id: str) -> int:
     
     # "Soft-delete" published ones so the Teacher's UI acts like they are gone, but Students still see them
     await db.questions.update_many(
-        {"quiz_id": quiz_id, "is_published": True},
+        {"quiz_id": quiz_id, "is_published": True, "correction_vote_id": {"$exists": False},
+         "is_bonus": {"$ne": True}, "is_discarded": {"$ne": True}},
         {"$set": {"marked_for_deletion": True}}
     )
     

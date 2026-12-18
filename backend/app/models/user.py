@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 from datetime import datetime
 from enum import Enum
 
@@ -18,6 +18,10 @@ class UserBase(BaseModel):
 
 class UserCreate(UserBase):
     password: str = Field(..., min_length=6)
+
+
+class PublicRegistration(UserCreate):
+    role: Literal[UserRole.STUDENT] = UserRole.STUDENT
 
 
 class UserLogin(BaseModel):

@@ -1,4 +1,5 @@
-from pydantic_settings import BaseSettings
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from functools import lru_cache
 from typing import List
 
@@ -6,6 +7,7 @@ from typing import List
 class Settings(BaseSettings):
     # MongoDB
     MONGODB_URL: str
+    MONGODB_LOCAL: bool = False
 
     # JWT
     SECRET_KEY: str
@@ -19,8 +21,10 @@ class Settings(BaseSettings):
     # App
     DEBUG: bool = False
 
-    class Config:
-        env_file = ".env"
+    CLOUDFLARE_ACCOUNT_ID: str | None = None
+    CLOUDFLARE_API_TOKEN: SecretStr | None = None
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     def get_allowed_origins(self) -> List[str]:
         """Return normalized allowed origins from FRONTEND_URL and CORS_ORIGINS."""

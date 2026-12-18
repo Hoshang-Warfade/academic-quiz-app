@@ -14,7 +14,7 @@ const baseQuery = fetchBaseQuery({
 export const attemptApi = createApi({
   reducerPath: 'attemptApi',
   baseQuery,
-  tagTypes: ['Attempt', 'Result', 'Leaderboard'],
+  tagTypes: ['Attempt', 'Result', 'Leaderboard', 'Disputes', 'Analytics'],
   endpoints: (builder) => ({
     // Attempt endpoints
     startAttempt: builder.mutation({
@@ -74,6 +74,26 @@ export const attemptApi = createApi({
       providesTags: ['Analytics', 'Result'],
     }),
 
+    getDescriptiveReview: builder.query({
+      query: (resultId) => `/results/${resultId}/descriptive-review`,
+      providesTags: (result, error, id) => [{ type: 'Result', id }],
+    }),
+    evaluateDescriptiveAnswer: builder.mutation({
+      query: ({ resultId, questionId }) => ({
+        url: `/results/${resultId}/descriptive-review/${questionId}/evaluate`,
+        method: 'POST',
+      }),
+      invalidatesTags: (result, error, { resultId }) => error ? [] : [{ type: 'Result', id: resultId }],
+    }),
+    approveDescriptiveAnswer: builder.mutation({
+      query: ({ resultId, questionId, marks }) => ({
+        url: `/results/${resultId}/descriptive-review/${questionId}/approval`,
+        method: 'PUT',
+        body: { marks },
+      }),
+      invalidatesTags: (result, error) => error ? [] : ['Result', 'Leaderboard'],
+    }),
+
     // Leaderboard endpoints
     getLeaderboard: builder.query({
       query: ({ quizId, limit = 10 }) => `/leaderboard/${quizId}?limit=${limit}`,
@@ -113,6 +133,9 @@ export const {
   useGetResultQuery,
   useGetResultByAttemptQuery,
   useGetMyAnalyticsQuery,
+  useGetDescriptiveReviewQuery,
+  useEvaluateDescriptiveAnswerMutation,
+  useApproveDescriptiveAnswerMutation,
   useGetLeaderboardQuery,
   useVoteDisputeMutation,
   useGetPendingDisputesQuery,

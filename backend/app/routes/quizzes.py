@@ -6,7 +6,7 @@ from app.models.quiz import QuizCreate, QuizUpdate, QuizResponse, QuizListRespon
 from app.models.user import TokenData, UserRole
 from app.services.quiz_service import (
     create_quiz, get_quiz_by_id, get_quizzes_by_teacher,
-    get_active_quizzes, get_all_quizzes, update_quiz, delete_quiz, assign_students_to_quiz
+    get_active_quizzes, get_all_quizzes, update_quiz, delete_quiz, assign_students_to_quiz, require_quiz_access
 )
 from app.middleware.auth_middleware import get_current_user, require_teacher, require_admin
 from app.database import get_db
@@ -78,12 +78,7 @@ async def get_quiz(
     quiz_id: str,
     current_user: TokenData = Depends(get_current_user)
 ):
-    quiz = await get_quiz_by_id(quiz_id)
-    if not quiz:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Quiz not found"
-        )
+    quiz = await require_quiz_access(quiz_id, current_user)
 
     return QuizResponse(
         _id=quiz["_id"],
@@ -145,6 +140,8 @@ async def delete_quiz_endpoint(
                 detail="Quiz not found"
             )
         return {"status": "success", "message": "Quiz deleted"}
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except PermissionError as e:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -210,7 +207,7 @@ async def assign_students(
 @router.post("/{quiz_id}/publish")
 async def publish_quiz(
     quiz_id: str,
-    current_user: TokenData = Depends(get_current_user),
+    current_user: TokenData = Depends(require_teacher),
     db = Depends(get_db)
 ):
     quiz = await get_quiz_by_id(quiz_id)
@@ -227,7 +224,8 @@ async def publish_quiz(
         )
 
     # Physically delete staged-for-deletion questions
-    await db.questions.delete_many({"quiz_id": quiz_id, "marked_for_deletion": True})
+    await db.questions.delete_many({"quiz_id": quiz_id, "marked_for_deletion": True,
+                                    "correction_vote_id": {"$exists": False}})
     
     # Publish all non-discarded valid remaining questions
     from app.services.question_service import is_question_complete

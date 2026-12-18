@@ -8,9 +8,11 @@ from app.models.question import (
 from app.models.user import TokenData, UserRole
 from app.services.question_service import (
     create_question, get_question_by_id, get_questions_by_quiz,
-    update_question, delete_question, bulk_upload_questions, delete_all_questions_for_quiz
+    update_question, delete_question, bulk_upload_questions, delete_all_questions_for_quiz, MAX_CSV_BYTES
 )
 from app.middleware.auth_middleware import get_current_user, require_teacher
+
+from app.services.quiz_service import require_quiz_access
 
 router = APIRouter()
 
@@ -25,6 +27,7 @@ async def create_new_question(
         raise HTTPException(status_code=403, detail="Only teachers can create questions")
 
     try:
+        await require_quiz_access(question_data.quiz_id, current_user, staff_only=True)
         question = await create_question(question_data)
         return question
     except ValueError as e:
@@ -40,6 +43,7 @@ async def list_questions_by_quiz(
     current_user: TokenData = Depends(require_teacher)
 ):
     """Get all questions for a quiz (teacher/admin only)."""
+    await require_quiz_access(quiz_id, current_user, staff_only=True)
     questions = await get_questions_by_quiz(quiz_id)
     return questions
 
@@ -56,6 +60,7 @@ async def get_question(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Question not found"
         )
+    await require_quiz_access(question["quiz_id"], current_user, staff_only=True)
     from app.models.question import QuestionType, Difficulty
     return QuestionResponse(
         _id=question["_id"],
@@ -64,6 +69,7 @@ async def get_question(
         type=QuestionType(question["type"]),
         options=question.get("options"),
         correct_answer=question["correct_answer"],
+        rubric=question.get("rubric", ""),
         marks=question["marks"],
         difficulty=Difficulty(question["difficulty"]),
         vote_count=question.get("vote_count", 0),
@@ -95,6 +101,9 @@ async def update_question_endpoint(
             detail=str(e)
         )
 
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 
 @router.delete("/{question_id}")
 async def delete_question_endpoint(
@@ -118,6 +127,8 @@ async def delete_question_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(e)
         )
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
 
 
 @router.post("/bulk", response_model=List[QuestionResponse])
@@ -126,6 +137,7 @@ async def bulk_create_questions(
     current_user: TokenData = Depends(require_teacher)
 ):
     """Bulk create questions."""
+    await require_quiz_access(data.quiz_id, current_user, staff_only=True)
     questions = []
     for q_data in data.questions:
         question_create = QuestionCreate(
@@ -134,6 +146,7 @@ async def bulk_create_questions(
             type=q_data.type,
             options=q_data.options,
             correct_answer=q_data.correct_answer,
+            rubric=q_data.rubric,
             marks=q_data.marks,
             difficulty=q_data.difficulty
         )
@@ -160,13 +173,16 @@ async def upload_questions_csv(
     "Is Earth round?",true_false,,True,1,easy
     "Capital of France is ___",fill_blank,,Paris,2,medium
     """
-    if not file.filename.endswith('.csv'):
+    if not (file.filename or "").lower().endswith(".csv"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="File must be a CSV"
         )
 
-    content = await file.read()
+    await require_quiz_access(quiz_id, current_user, staff_only=True)
+    content = await file.read(MAX_CSV_BYTES + 1)
+    if len(content) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV must be at most 1 MiB")
 
     try:
         result = await bulk_upload_questions(quiz_id, content, current_user.user_id)

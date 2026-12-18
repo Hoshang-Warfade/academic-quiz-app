@@ -1,14 +1,13 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useSelector } from 'react-redux';
 import { useSaveAnswerMutation } from '../api/attemptApi';
-import { selectCurrentAttempt, selectAnswers, selectQuestions, selectCurrentQuestionIndex } from '../store/attemptSlice';
+import { selectCurrentAttempt, selectAnswers, selectQuestions } from '../store/attemptSlice';
 
 export const useAutoSave = (interval = 15000) => {
   const [saveAnswer] = useSaveAnswerMutation();
   const currentAttempt = useSelector(selectCurrentAttempt);
   const answers = useSelector(selectAnswers);
   const questions = useSelector(selectQuestions);
-  const currentIndex = useSelector(selectCurrentQuestionIndex);
 
   const lastSavedRef = useRef({});
   const timeoutRef = useRef(null);
@@ -19,7 +18,7 @@ export const useAutoSave = (interval = 15000) => {
     // Check all questions for changed answers instead of just the current one
     const promises = Object.keys(answers).map(async (questionId) => {
       const answer = answers[questionId];
-      if (answer && answer !== lastSavedRef.current[questionId]) {
+      if (answer !== lastSavedRef.current[questionId]) {
         try {
           await saveAnswer({
             attemptId: currentAttempt.attempt_id,

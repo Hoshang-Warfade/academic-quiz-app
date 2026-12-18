@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { selectCurrentUser } from '../../store/authSlice';
@@ -6,13 +7,13 @@ import { useAuth } from '../../hooks/useAuth';
 import { BookOpen, BarChart3, Trophy, LogOut, Clock, Target, ChevronRight, Flame, Star } from 'lucide-react';
 import NotificationBell from '../../components/NotificationBell';
 
-const StatCard = ({ icon: Icon, label, value, color, bg, delay }) => (
+const StatCard = ({ icon, label, value, color, bg, delay }) => (
   <div
     className="stat-card"
     style={{ animationDelay: delay }}
   >
     <div className="stat-card__icon" style={{ background: bg }}>
-      <Icon size={22} style={{ color }} />
+      {createElement(icon, { size: 22, style: { color } })}
     </div>
     <div className="stat-card__body">
       <span className="stat-card__value">{value}</span>
@@ -198,10 +199,14 @@ const StudentDashboard = () => {
                       </div>
                     </div>
                     <div className="result-row__right">
+                      {result.grading_status === 'pending_review' ? (
+                        <span className="result-row__marks">Pending review</span>
+                      ) : (<>
                       <span className={`result-row__score ${result.percentage >= 70 ? 'result-row__score--good' : result.percentage >= 50 ? 'result-row__score--mid' : 'result-row__score--low'}`}>
                         {result.percentage.toFixed(1)}%
                       </span>
                       <span className="result-row__marks">{result.obtained_marks}/{result.total_marks}</span>
+                      </>)}
                     </div>
                   </Link>
                 ))}

@@ -5,6 +5,7 @@ from typing import Optional
 import uuid
 
 from app.database import get_db
+from pymongo.errors import DuplicateKeyError
 from app.models.user import UserCreate, UserInDB, UserResponse, UserRole
 from app.middleware.auth_middleware import create_access_token
 
@@ -58,7 +59,7 @@ async def create_user(user_data: UserCreate) -> UserResponse:
     # Check if email already exists
     existing = await get_user_by_email(user_data.email)
     if existing:
-        raise ValueError("Email already registered")
+        raise DuplicateKeyError("Email already registered")
 
     # Create user document
     user_doc = {
@@ -103,7 +104,7 @@ async def authenticate_user(email: str, password: str) -> Optional[dict]:
         return None
     if not verify_password(password, user["hashed_password"]):
         return None
-    if not user.get("is_active", True):
+    if user.get("is_active") is not True:
         return None
     return user
 

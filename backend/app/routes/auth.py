@@ -1,18 +1,21 @@
 from fastapi import APIRouter, HTTPException, status, Depends
-from app.models.user import UserCreate, UserLogin, LoginResponse, UserResponse, TokenData
+from app.models.user import PublicRegistration, UserLogin, LoginResponse, UserResponse, TokenData
 from app.services.auth_service import create_user, login_user, get_user_by_id
 from app.middleware.auth_middleware import get_current_user
 from app.models.user import UserRole
+from pymongo.errors import DuplicateKeyError
 
 router = APIRouter()
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def register(user_data: UserCreate):
+async def register(user_data: PublicRegistration):
     """Register a new user."""
     try:
         user = await create_user(user_data)
         return user
+    except DuplicateKeyError:
+        raise HTTPException(status_code=409, detail="Email already registered")
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 

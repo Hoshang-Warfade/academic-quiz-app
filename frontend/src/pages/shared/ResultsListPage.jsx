@@ -68,8 +68,8 @@ const ResultsListPage = () => {
                   <tr key={result._id} className="border-b hover:bg-gray-50">
                     <td className="py-3 px-4 font-medium">{result.quiz_title}</td>
                     <td className="py-3 px-4">{result.student_name}</td>
-                    <td className="py-3 px-4">{result.obtained_marks} / {result.total_marks}</td>
-                    <td className="py-3 px-4 font-medium">{Number(result.percentage).toFixed(2)}%</td>
+                    <td className="py-3 px-4">{result.grading_status === 'pending_review' ? 'Pending review' : `${result.obtained_marks} / ${result.total_marks}`}</td>
+                    <td className="py-3 px-4 font-medium">{result.grading_status === 'pending_review' ? '?' : `${Number(result.percentage).toFixed(2)}%`}</td>
                     <td className="py-3 px-4 text-sm text-gray-500">{new Date(result.created_at).toLocaleString()}</td>
                     <td className="py-3 px-4">
                       <Link

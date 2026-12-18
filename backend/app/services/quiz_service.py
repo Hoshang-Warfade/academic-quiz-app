@@ -57,6 +57,24 @@ async def get_quiz_by_id(quiz_id: str) -> Optional[dict]:
     return await db.quizzes.find_one({"_id": quiz_id})
 
 
+def student_can_access_quiz(quiz: dict, student_id: str) -> bool:
+    return quiz.get("is_public", True) or student_id in quiz.get("assigned_to", [])
+
+
+async def require_quiz_access(quiz_id: str, user, *, staff_only: bool = False) -> dict:
+    from fastapi import HTTPException
+    from app.models.user import UserRole
+
+    quiz = await get_quiz_by_id(quiz_id)
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Quiz not found")
+    if user.role == UserRole.ADMIN or (user.role == UserRole.TEACHER and quiz["created_by"] == user.user_id):
+        return quiz
+    if not staff_only and user.role == UserRole.STUDENT and student_can_access_quiz(quiz, user.user_id):
+        return quiz
+    raise HTTPException(status_code=403, detail="Not authorized for this quiz")
+
+
 async def get_quizzes_by_teacher(teacher_id: str) -> List[QuizListResponse]:
     """Get all quizzes created by a teacher."""
     from datetime import datetime, timezone, timedelta
@@ -258,8 +276,14 @@ async def delete_quiz(quiz_id: str, user_id: str) -> bool:
     if quiz["created_by"] != user_id:
         raise PermissionError("Not authorized to delete this quiz")
 
-    # Delete associated questions
-    await db.questions.delete_many({"quiz_id": quiz_id})
+    if await db.attempts.find_one({
+        "quiz_id": quiz_id, "status": "in_progress",
+        "$or": [{"deadline_at": {"$exists": False}}, {"deadline_at": {"$gt": get_ist_now()}}],
+    }):
+        raise ValueError("Cannot delete a quiz with an active attempt")
+
+    # Keep official corrections for grading or recovering already submitted attempts.
+    await db.questions.delete_many({"quiz_id": quiz_id, "correction_vote_id": {"$exists": False}})
 
     # Delete quiz
     result = await db.quizzes.delete_one({"_id": quiz_id})

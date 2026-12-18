@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useGetMyResultsQuery, attemptApi } from '../../api/attemptApi';
 import { selectCurrentUser } from '../../store/authSlice';
@@ -138,11 +138,14 @@ const ReportCard = () => {
                         result.percentage >= 50 ? 'bg-yellow-100 text-yellow-800' :
                         'bg-red-100 text-red-800'
                       }`}>
-                        {result.percentage.toFixed(1)}% ({result.obtained_marks}/{result.total_marks})
+                        {result.grading_status === 'pending_review' ? 'Pending review' : `${result.percentage.toFixed(1)}% (${result.obtained_marks}/${result.total_marks})`}
                       </span>
                     </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
+                    {result.grading_status === 'pending_review' ? (
+                      <Link className="text-indigo-700" to={`/student/result/${result._id}`}>View status</Link>
+                    ) : (
                     <button
                       onClick={() => handleDownloadReport(result)}
                       disabled={downloadingId === result._id}
@@ -158,6 +161,8 @@ const ReportCard = () => {
                         </>
                       )}
                     </button>
+                    )}
+
                   </td>
                 </tr>
               ))}

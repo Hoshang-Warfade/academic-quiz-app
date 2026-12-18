@@ -1,7 +1,8 @@
 ﻿from app.utils.timezone import get_ist_now
 from datetime import datetime
 from typing import List, Dict, Optional
-import uuid
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from app.database import get_db
 from app.models.result import (
@@ -22,172 +23,195 @@ BADGES = {
 }
 
 
-async def calculate_result(attempt_id: str) -> dict:
-    """Calculate and store result for a submitted attempt."""
-    db = get_db()
+def normalize_answer(answer: str | None) -> str:
+    return answer.strip().casefold() if answer is not None else ""
+
+
+def grade_answers(
+    attempt: dict, questions: list[dict], *, first_attempt: bool = False, reviews: dict | None = None,
+) -> dict:
+    """Compute one complete grade from frozen answers and effective questions."""
+    rows = []
+    correct = wrong = partial = unanswered = obtained = total = streak = max_streak = 0
+    pending = descriptive_count = 0
+    reviews = reviews or {}
+    for question in questions:
+        if question.get("is_discarded"):
+            continue
+        question_id = question["_id"]
+        raw = attempt.get("answers", {}).get(question_id)
+        answer = raw.get("answer") if isinstance(raw, dict) else raw
+        normalized = normalize_answer(str(answer) if answer is not None else None)
+        descriptive = question.get("type") == "descriptive"
+        marks = question["marks"]
+        bonus = bool(question.get("is_bonus"))
+        matched = bool(normalized) and not descriptive and normalized == normalize_answer(question["correct_answer"])
+        status = None
+        if descriptive:
+            descriptive_count += 1
+            approval = reviews.get(question_id, {}).get("approval")
+            if bonus:
+                awarded, status = marks, "overridden"
+            elif not normalized:
+                awarded, status = 0, "unanswered"
+            elif approval is not None:
+                awarded, status = approval["marks"], "approved"
+            else:
+                awarded, status = None, "pending"
+                pending += 1
+        else:
+            awarded = marks if matched or bonus else 0
+
+        total += marks
+        obtained += awarded if awarded is not None else 0
+        is_correct = awarded == marks
+        correct += int(is_correct)
+        wrong += int(awarded == 0 and bool(normalized))
+        partial += int(awarded is not None and 0 < awarded < marks)
+        unanswered += int(awarded == 0 and not normalized)
+        streak = streak + 1 if matched or (descriptive and status == "approved" and is_correct) else 0
+        max_streak = max(max_streak, streak)
+        rows.append(QuestionResult(
+            question_id=question_id, question_text=question["text"], given_answer=answer,
+            correct_answer=None if descriptive else question["correct_answer"], is_correct=is_correct,
+            review_status=status,
+            marks_obtained=awarded, marks_total=marks,
+            time_taken=raw.get("time_taken", 0) if isinstance(raw, dict) else 0,
+        ).model_dump())
+
+    start, end = attempt.get("started_at"), attempt.get("submitted_at")
+    elapsed = max(0, int((end - start).total_seconds())) if start and end else 0
+    percentage = obtained / total * 100 if total > 0 else 0
+    badges = []
+    if first_attempt:
+        badges.append("first_attempt")
+    if percentage == 100:
+        badges.append("perfect_score")
+    if percentage >= 90:
+        badges.append("high_achiever")
+    if max_streak >= 5:
+        badges.append("streak_master")
+    if start and end and elapsed < attempt.get("duration_minutes", 30) * 30:
+        badges.append("speed_demon")
+    return {
+        "grading_status": "pending_review" if pending else "final",
+        "pending_review_count": pending, "descriptive_count": descriptive_count,
+        "total_marks": total, "obtained_marks": None if pending else obtained,
+        "percentage": None if pending else round(percentage, 2),
+        "correct_count": correct, "wrong_count": wrong, "partial_count": partial, "unanswered_count": unanswered,
+        "time_taken_total": elapsed, "question_results": rows, "badges_earned": [] if pending else badges,
+    }
+
+
+async def grading_questions(attempt: dict) -> tuple[list[dict], int]:
     from app.services.question_service import is_question_complete
 
-    # Get attempt
-    attempt = await db.attempts.find_one({"_id": attempt_id})
-    if not attempt:
-        raise ValueError("Attempt not found")
-
-    # Get quiz and questions
-    quiz = await get_quiz_by_id(attempt["quiz_id"])
-    if not quiz:
-        raise ValueError("Quiz not found")
-
-    all_questions = await db.questions.find({"quiz_id": attempt["quiz_id"]}).to_list(None)
-    
-    # Filter out discarded AND drafted/incomplete/unpublished questions from grading
-    questions = [q for q in all_questions if not q.get("is_discarded") and is_question_complete(q) and q.get("is_published") is not False]
-
-    # Create question lookup
-    question_map = {q["_id"]: q for q in questions}
-
-    # Calculate scores
-    total_marks = sum(q["marks"] for q in questions)
-    obtained_marks = 0
-    correct_count = 0
-    wrong_count = 0
-    unanswered_count = 0
-    time_taken_total = 0
-    question_results = []
-    streak = 0
-    max_streak = 0
-
-    for q in questions:
-        q_id = str(q["_id"])
-        answer_data = attempt.get("answers", {}).get(q_id, {})
-
-        if isinstance(answer_data, dict):
-            given_answer = answer_data.get("answer")
-            time_taken = answer_data.get("time_taken", 0)
-        else:
-            given_answer = answer_data
-            time_taken = 0
-
-        time_taken_total += time_taken
-
-        is_correct = False
-        marks_obtained = 0
-
-        if q.get("is_discarded"):
-            # Question is discarded, skip it for scoring and results completely
-            continue
-
-        if given_answer is None or given_answer == "":
-            unanswered_count += 1
-            streak = 0
-            if q.get("is_bonus"):
-                is_correct = True
-                marks_obtained = q.get("bonus_marks") if q.get("bonus_marks") is not None else q["marks"]
-                obtained_marks += marks_obtained
-                correct_count += 1
-                unanswered_count -= 1
-        elif str(given_answer).strip().lower() == str(q["correct_answer"]).strip().lower():
-            is_correct = True
-            marks_obtained = q.get("bonus_marks") if q.get("bonus_marks") is not None and q.get("is_bonus") else q["marks"]
-            obtained_marks += marks_obtained
-            correct_count += 1
-            streak += 1
-            max_streak = max(max_streak, streak)
-        else:
-            wrong_count += 1
-            streak = 0
-            if q.get("is_bonus"):
-                is_correct = True
-                marks_obtained = q.get("bonus_marks") if q.get("bonus_marks") is not None else q["marks"]
-                obtained_marks += marks_obtained
-                correct_count += 1
-                wrong_count -= 1
-
-        question_results.append(QuestionResult(
-            question_id=q_id,
-            question_text=q["text"],
-            given_answer=given_answer,
-            correct_answer=q["correct_answer"],
-            is_correct=is_correct,
-            marks_obtained=marks_obtained,
-            marks_total=q["marks"],
-            time_taken=time_taken
-        ))
-
-    if time_taken_total == 0:
-        started_at = attempt.get("started_at")
-        submitted_at = attempt.get("submitted_at") or get_ist_now()
-        if started_at:
-            # Drop timezone info before subtraction as they might differ in aware/naive states
-            time_taken_total = max(1, int((submitted_at.replace(tzinfo=None) - started_at.replace(tzinfo=None)).total_seconds()))
-
-    percentage = (obtained_marks / total_marks * 100) if total_marks > 0 else 0
-
-    # Calculate badges
-    badges_earned = []
-
-    # Check if first quiz
-    attempt_count = await db.results.count_documents({"student_id": attempt["student_id"]})
-    if attempt_count == 0:
-        badges_earned.append("first_attempt")
-
-    # Perfect score
-    if percentage == 100:
-        badges_earned.append("perfect_score")
-
-    # High achiever (90%+)
-    if percentage >= 90:
-        badges_earned.append("high_achiever")
-
-    # Streak master (5+ correct in a row)
-    if max_streak >= 5:
-        badges_earned.append("streak_master")
-
-    # Speed demon (under 50% time)
-    max_time = quiz.get("duration_minutes", 30) * 60
-    if time_taken_total < max_time * 0.5:
-        badges_earned.append("speed_demon")
-
-    # Create result document
-    result_doc = {
-        "_id": str(uuid.uuid4()),
-        "student_id": attempt["student_id"],
-        "quiz_id": attempt["quiz_id"],
-        "quiz_title": quiz.get("title", "Deleted Quiz"),
-        "attempt_id": attempt_id,
-        "total_marks": total_marks,
-        "obtained_marks": obtained_marks,
-        "percentage": round(percentage, 2),
-        "correct_count": correct_count,
-        "wrong_count": wrong_count,
-        "unanswered_count": unanswered_count,
-        "time_taken_total": time_taken_total,
-        "question_results": [qr.model_dump() for qr in question_results],
-        "badges_earned": badges_earned,
-        "created_at": get_ist_now()
+    current = await get_db().questions.find({"quiz_id": attempt["quiz_id"]}).to_list(None)
+    corrections = {
+        q["_id"]: q for q in current
+        if q.get("correction_vote_id") or q.get("is_bonus") or q.get("is_discarded")
     }
+    if "question_snapshot" in attempt:
+        base = attempt["question_snapshot"]
+    else:
+        base = [q for q in current if is_question_complete(q) and q.get("is_published") is not False]
+    questions = []
+    for original in base:
+        correction = corrections.get(original["_id"], original)
+        questions.append({
+            **original, "is_discarded": correction.get("is_discarded", False),
+            "is_bonus": correction.get("is_bonus", False),
+        })
+    # Corrections are immutable. A pass that saw fewer corrections cannot overwrite a newer grade.
+    return questions, len(corrections)
 
-    await db.results.insert_one(result_doc)
 
-    # Get student and quiz info for response
-    student = await get_user_by_id(attempt["student_id"])
-
+async def refresh_result(attempt: dict, result: dict, reason: str) -> dict:
     from app.services.notification_service import create_notification
-    try:
-        # Notify student
-        await create_notification(
-            user_id=attempt["student_id"],
-            title="Quiz Graded",
-            message=f"Your result for '{quiz['title']}' is ready. You scored {result_doc['obtained_marks']}/{total_marks} ({result_doc['percentage']}%).",
-            type="info"
-        )
-    except Exception as e:
-        print(f"Error sending notifications: {e}")
 
-    return {
-        **result_doc,
-        "quiz_title": quiz["title"],
-        "student_name": student["name"] if student else "Unknown"
+    db = get_db()
+    for _ in range(5):
+        questions, revision = await grading_questions(attempt)
+        review_revision = result.get("review_revision", 0)
+        if result.get("correction_count", 0) > revision:
+            return result
+        if (result.get("correction_count") == revision
+                and result.get("graded_review_revision", 0) == review_revision):
+            return result
+
+        grade = grade_answers(
+            attempt, questions, reviews=result.get("descriptive_reviews"),
+            first_attempt=result.get("is_first_result", "first_attempt" in result.get("badges_earned", [])),
+        )
+        # Compare both revisions so neither a concurrent approval nor a newer correction is lost.
+        updated = await db.results.find_one_and_update(
+            {"_id": result["_id"], "correction_count": result.get("correction_count"),
+             "review_revision": result.get("review_revision")},
+            {"$set": {**grade, "correction_count": revision, "graded_review_revision": review_revision,
+                      "recalculated_at": get_ist_now()}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if updated is None:
+            result = await db.results.find_one({"_id": result["_id"]})
+            continue
+        if (grade["grading_status"] == "final" and
+                any(result.get(key) != grade[key] for key in ("obtained_marks", "total_marks"))):
+            try:
+                await create_notification(
+                    user_id=result["student_id"], title="Score Updated",
+                    message=f"Your score is now {grade['obtained_marks']}/{grade['total_marks']} {reason}.",
+                    type="info",
+                )
+            except Exception:
+                pass
+        return updated
+    raise ValueError("Result changed during grading. Retry the same request.")
+
+
+async def calculate_result(attempt_id: str) -> dict:
+    from app.services.notification_service import create_notification
+
+    db = get_db()
+    attempt = await db.attempts.find_one({"_id": attempt_id, "status": {"$in": ["submitted", "timed_out"]}})
+    if not attempt:
+        raise ValueError("Submitted attempt not found")
+    result = await get_result_by_attempt(attempt_id)
+    if result:
+        return await refresh_result(attempt, result, "after a question correction")
+
+    quiz = await get_quiz_by_id(attempt["quiz_id"])
+    if quiz:
+        attempt.setdefault("duration_minutes", quiz.get("duration_minutes", 30))
+    first = not await db.results.count_documents({"student_id": attempt["student_id"]})
+    questions, revision = await grading_questions(attempt)
+    result = {
+        "_id": attempt_id, "student_id": attempt["student_id"], "quiz_id": attempt["quiz_id"],
+        "quiz_title": attempt.get("quiz_title") or (quiz["title"] if quiz else "Deleted Quiz"),
+        "attempt_id": attempt_id, "correction_count": revision, "created_at": get_ist_now(),
+        "review_revision": 0, "graded_review_revision": 0, "is_first_result": first,
+        **grade_answers(attempt, questions, first_attempt=first),
     }
+    try:
+        await db.results.insert_one(result)
+    except DuplicateKeyError:
+        result = await get_result_by_attempt(attempt_id)
+        return await refresh_result(attempt, result, "after a question correction")
+    result = await refresh_result(attempt, result, "after a question correction")
+    try:
+        await create_notification(
+            user_id=attempt["student_id"], title="Quiz Submitted",
+            message=(f"Your result for '{result['quiz_title']}' is ready."
+                     if result["grading_status"] == "final"
+                     else f"Your submission for '{result['quiz_title']}' is awaiting teacher review."), type="info",
+        )
+        if quiz:
+            await create_notification(
+                user_id=quiz["created_by"], title="Quiz Submission",
+                message=f"An attempt for '{result['quiz_title']}' has been submitted.", type="submission",
+            )
+    except Exception:
+        pass
+    return result
 
 
 async def get_result_by_id(result_id: str) -> Optional[dict]:
@@ -218,6 +242,7 @@ async def get_student_results(student_id: str) -> List[ResultSummary]:
             total_marks=result["total_marks"],
             obtained_marks=result["obtained_marks"],
             percentage=result["percentage"],
+            grading_status=result.get("grading_status", "final"),
             created_at=result["created_at"],
             is_deleted=(quiz is None)
         ))
@@ -235,7 +260,7 @@ async def get_quiz_leaderboard(quiz_id: str, limit: int = 10) -> LeaderboardResp
 
     # Aggregate best results per student
     pipeline = [
-        {"$match": {"quiz_id": quiz_id}},
+        {"$match": {"quiz_id": quiz_id, "grading_status": {"$ne": "pending_review"}}},
         {"$sort": {"percentage": -1, "time_taken_total": 1}},
         {
             "$group": {
@@ -277,7 +302,7 @@ async def get_student_analytics(student_id: str) -> StudentAnalytics:
     db = get_db()
 
     # Get all results
-    results = await db.results.find({"student_id": student_id}).to_list(None)
+    results = await db.results.find({"student_id": student_id, "grading_status": {"$ne": "pending_review"}}).to_list(None)
 
     if not results:
         return StudentAnalytics(
@@ -400,137 +425,15 @@ async def list_results_for_role(
             "total_marks": result["total_marks"],
             "obtained_marks": result["obtained_marks"],
             "percentage": result["percentage"],
+            "grading_status": result.get("grading_status", "final"),
             "created_at": result["created_at"],
         })
 
     return results
 
-async def recalculate_all_results_for_quiz(quiz_id: str, reason: str = "due to a question edit"):
-    """
-    Regrade all past results for a quiz based on the current state of its questions.
-    This handles manual edits to questions like fixing typos, changing correct_answer, or changing marks.
-    """
-    from app.database import get_db
-    from app.utils.timezone import get_ist_now
-    from app.services.notification_service import create_notification
+async def recalculate_all_results_for_quiz(quiz_id: str, reason: str = "after a question correction"):
     db = get_db()
-    
-    # Get all questions
-    from app.services.question_service import is_question_complete
-    all_questions = await db.questions.find({"quiz_id": quiz_id}).to_list(None)
-    questions = [q for q in all_questions if not q.get("is_discarded") and is_question_complete(q) and q.get("is_published") is not False]
-    question_map = {q["_id"]: q for q in questions}
-    total_marks = sum(q["marks"] for q in questions)
-
-    # Get all attempts and results
-    results = await db.results.find({"quiz_id": quiz_id}).to_list(None)
-    
-    for result in results:
-        attempt = await db.attempts.find_one({"_id": result["attempt_id"]})
-        if not attempt:
-            continue
-
-        obtained_marks = 0
-        correct_count = 0
-        wrong_count = 0
-        unanswered_count = 0
-        time_taken_total = 0
-        question_results = []
-        streak = 0
-        max_streak = 0
-
-        for q in questions:
-            q_id = str(q["_id"])
-            answer_data = attempt.get("answers", {}).get(q_id, {})
-
-            if isinstance(answer_data, dict):
-                given_answer = answer_data.get("answer")
-                time_taken = answer_data.get("time_taken", 0)
-            else:
-                given_answer = answer_data
-                time_taken = 0
-
-            time_taken_total += time_taken
-
-            if q.get("is_discarded"):
-                # Question is discarded, skip it for scoring and results completely
-                continue
-
-            is_correct = False
-            marks_obtained = 0
-
-            if given_answer is None or given_answer == "":
-                unanswered_count += 1
-                streak = 0
-                if q.get("is_bonus"):
-                    is_correct = True
-                    marks_obtained = q.get("bonus_marks") if q.get("bonus_marks") is not None else q["marks"]
-                    obtained_marks += marks_obtained
-                    correct_count += 1
-                    unanswered_count -= 1
-            elif str(given_answer).strip().lower() == str(q["correct_answer"]).strip().lower():
-                is_correct = True
-                marks_obtained = q.get("bonus_marks") if q.get("bonus_marks") is not None and q.get("is_bonus") else q["marks"]
-                obtained_marks += marks_obtained
-                correct_count += 1
-                streak += 1
-                max_streak = max(max_streak, streak)
-            else:
-                wrong_count += 1
-                streak = 0
-                if q.get("is_bonus"):
-                    is_correct = True
-                    marks_obtained = q.get("bonus_marks") if q.get("bonus_marks") is not None else q["marks"]
-                    obtained_marks += marks_obtained
-                    correct_count += 1
-                    wrong_count -= 1
-
-            question_results.append(QuestionResult(
-                question_id=q_id,
-                question_text=q["text"],
-                given_answer=given_answer,
-                correct_answer=q["correct_answer"],
-                is_correct=is_correct,
-                marks_obtained=marks_obtained,
-                marks_total=q["marks"],
-                time_taken=time_taken
-            ))
-
-        if time_taken_total == 0:
-            started_at = attempt.get("started_at")
-            submitted_at = attempt.get("submitted_at") or get_ist_now()
-            if started_at:
-                time_taken_total = max(1, int((submitted_at.replace(tzinfo=None) - started_at.replace(tzinfo=None)).total_seconds()))
-
-        percentage = (obtained_marks / total_marks * 100) if total_marks > 0 else 0
-
-        old_obtained = result.get("obtained_marks")
-        old_total = result.get("total_marks")
-
-        await db.results.update_one(
-            {"_id": result["_id"]},
-            {
-                "$set": {
-                    "total_marks": total_marks,
-                    "obtained_marks": obtained_marks,
-                    "percentage": round(percentage, 2),
-                    "correct_count": correct_count,
-                    "wrong_count": wrong_count,
-                    "unanswered_count": unanswered_count,
-                    "time_taken_total": time_taken_total,
-                    "question_results": [qr.model_dump() for qr in question_results],
-                    "recalculated_at": get_ist_now()
-                }
-            }
-        )
-
-        if old_obtained != obtained_marks or old_total != total_marks:
-            try:
-                await create_notification(
-                    user_id=result["student_id"],
-                    title="Score Updated",
-                    message=f"Your score has been updated to {obtained_marks}/{total_marks} {reason}.",
-                    type="info"
-                )
-            except Exception:
-                pass
+    async for result in db.results.find({"quiz_id": quiz_id}):
+        attempt = await db.attempts.find_one({"_id": result.get("attempt_id")})
+        if attempt:
+            await refresh_result(attempt, result, reason)

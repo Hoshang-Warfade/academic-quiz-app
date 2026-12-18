@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 
 
@@ -19,7 +19,10 @@ const uploadQuestionsCSV = async (quizId, file) => {
     headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
     body: formData
   });
-  if (!response.ok) throw new Error('Upload failed');
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(typeof body.detail === 'string' ? body.detail : 'Upload failed');
+  }
   return response.json();
 };
 
@@ -70,6 +73,30 @@ const getQuestionsApi = async (quizId) => {
 };
 
 
+const DescriptiveFields = ({ value, onChange, includeMarks = false }) => (
+  <div className="space-y-3">
+    <label className="block text-sm font-semibold">
+      Reference answer
+      <textarea className="input-field mt-1" maxLength={1000} required rows={3}
+        value={value.correct_answer || ''}
+        onChange={(event) => onChange({ ...value, correct_answer: event.target.value })} />
+    </label>
+    <label className="block text-sm font-semibold">
+      Evaluation rubric (optional)
+      <textarea className="input-field mt-1" maxLength={1000} rows={3}
+        value={value.rubric || ''}
+        onChange={(event) => onChange({ ...value, rubric: event.target.value })} />
+    </label>
+    {includeMarks && (
+      <label className="block text-sm font-semibold">
+        Maximum marks
+        <input className="input-field mt-1" type="number" min={1} max={10} required
+          value={value.marks} onChange={(event) => onChange({ ...value, marks: event.target.valueAsNumber || '' })} />
+      </label>
+    )}
+  </div>
+);
+
 const QuestionManager = () => {
   const { quizId } = useParams();
   const navigate = useNavigate();
@@ -78,6 +105,7 @@ const QuestionManager = () => {
   const [localQuestions, setLocalQuestions] = useState([]);
   const [success, setSuccess] = useState('');
   const [errorLocal, setErrorLocal] = useState('');
+  const [uploadErrors, setUploadErrors] = useState([]);
   
   const [editingId, setEditingId] = useState(null);
   const [showPublishModal, setShowPublishModal] = useState(false);
@@ -93,7 +121,7 @@ const QuestionManager = () => {
 
   const [newQuestion, setNewQuestion] = useState(getEmptyDraft());
 
-  const loadQuestions = async () => {
+  const loadQuestions = useCallback(async () => {
     try {
       const q = await getQuestionsApi(quizId);
       setLocalQuestions(q || []);
@@ -101,9 +129,9 @@ const QuestionManager = () => {
     } catch (err) {
       console.error(err);
     }
-  };
+  }, [quizId]);
 
-  useEffect(() => { loadQuestions(); }, [quizId]);
+  useEffect(() => { loadQuestions(); }, [loadQuestions]);
 
   const handleAddQuestion = async (e) => {
     e.preventDefault();
@@ -113,15 +141,18 @@ const QuestionManager = () => {
       setNewQuestion(getEmptyDraft());
       loadQuestions();
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) { setErrorLocal('Failed to add question'); }
+    } catch { setErrorLocal('Failed to add question'); }
   };
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadErrors([]);
+    setErrorLocal('');
     try {
       const result = await uploadQuestionsCSV(quizId, file);
       setSuccess(`Uploaded ${result.success_count} questions. ${result.error_count} errors.`);
+      setUploadErrors(result.errors);
       loadQuestions();
       setTimeout(() => setSuccess(''), 4000);
     } catch (err) { setErrorLocal(err?.response?.data?.detail || err.message || 'Failed to parse CSV'); }
@@ -143,11 +174,11 @@ const QuestionManager = () => {
         setLocalQuestions(prev => prev.filter(q => q._id !== showDeleteModal.targetId));
       } else if (showDeleteModal.type === 'all') {
         await deleteAllQuestionsApi(quizId);
-        setLocalQuestions([]);
-        setSuccess('All questions deleted');
+        await loadQuestions();
+        setSuccess('Question bank updated');
         setTimeout(() => setSuccess(''), 3000);
       }
-    } catch (err) {
+    } catch {
       setErrorLocal(showDeleteModal.type === 'single' ? 'Failed to delete question' : 'Failed to clear questions');
     } finally {
       setShowDeleteModal({ isOpen: false, type: null, targetId: null });
@@ -185,7 +216,7 @@ const QuestionManager = () => {
     try {
       await publishQuiz(quizId).unwrap();
       navigate('/teacher/dashboard');
-    } catch (err) { setErrorLocal('Failed to publish quiz'); }
+    } catch { setErrorLocal('Failed to publish quiz'); }
   };
 
   const InlineEditForm = ({ question }) => {
@@ -197,7 +228,7 @@ const QuestionManager = () => {
         loadQuestions();
         setSuccess('Changes saved');
         setTimeout(() => setSuccess(''), 3000);
-      } catch (e) { setErrorLocal('Update failed'); }
+      } catch { setErrorLocal('Update failed'); }
     };
     return (
       <div className="bg-gray-50 border border-blue-200 p-4 rounded-lg mt-3 shadow-inner">
@@ -217,6 +248,7 @@ const QuestionManager = () => {
                 <option value="mcq">Multiple Choice</option>
                 <option value="true_false">True/False</option>
                 <option value="fill_blank">Fill in the Blank</option>
+                <option value="descriptive">Descriptive</option>
             </select>
         </div>
         {editData.type === 'mcq' && (
@@ -248,6 +280,7 @@ const QuestionManager = () => {
               </div>
            </div>
         )}
+        {editData.type === 'descriptive' && <DescriptiveFields value={editData} onChange={setEditData} />}
         {(editData.type === 'true_false' || editData.type === 'fill_blank') && (
            <div className="mb-3">
              <label className="block text-sm font-semibold text-gray-600 mb-1">Correct Answer</label>
@@ -263,7 +296,7 @@ const QuestionManager = () => {
              <div className="w-1/2">
                 <label className="block text-sm font-semibold text-gray-600 mb-1">Marks</label>
                 <input 
-                   type="number"
+                   type="number" min={1} max={10}
                    className="w-full border rounded p-2"
                    value={editData.marks || 1}
                    onChange={e => setEditData({...editData, marks: parseInt(e.target.value)})}
@@ -315,13 +348,18 @@ const QuestionManager = () => {
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Type</label>
                 <select className="input-field bg-gray-50" value={newQuestion.type} onChange={(e) => setNewQuestion({...newQuestion, type: e.target.value, options: e.target.value === 'mcq' ? ['', '', '', ''] : null, correct_answer: e.target.value === 'true_false' ? 'true' : ''})}>
                   <option value="mcq">Multiple Choice</option><option value="true_false">True/False</option><option value="fill_blank">Fill in the Blank</option>
+                <option value="descriptive">Descriptive</option>
                 </select>
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">Question Text</label>
                 <textarea className="input-field min-h-[100px] bg-gray-50" value={newQuestion.text} onChange={(e) => setNewQuestion({ ...newQuestion, text: e.target.value })} placeholder="Enter drafting text..." />
               </div>
-              <div className="pt-2 border-t mt-4 flex items-center justify-between text-sm text-gray-500 mb-2"><span>Answers can be omitted for now</span></div>
+              {newQuestion.type === 'descriptive' ? (
+                <DescriptiveFields value={newQuestion} onChange={setNewQuestion} includeMarks />
+              ) : (
+                <p className="text-sm text-gray-500">Answers can be omitted for now</p>
+              )}
               <button type="submit" className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-bold shadow-sm transition-colors">Save to Drafts</button>
             </form>
           </div>
@@ -331,7 +369,7 @@ const QuestionManager = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    const csvContent = "data:text/csv;charset=utf-8,text,type,options,correct_answer,marks,difficulty\nSample Question text,mcq,opt A|opt B|opt C,opt A,5,medium\n";
+                    const csvContent = "data:text/csv;charset=utf-8,text,type,options,correct_answer,marks,difficulty\nSample Question text,mcq,opt A|opt B|opt C|opt D,opt A,5,medium\n";
                     const encodedUri = encodeURI(csvContent);
                     const link = document.createElement("a");
                     link.setAttribute("href", encodedUri);
@@ -349,10 +387,15 @@ const QuestionManager = () => {
               <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" id="file-upload" />
               <label htmlFor="file-upload" className="cursor-pointer block">
                 <span className="block text-indigo-700 font-bold mb-1">Click to browse CSV files</span>
-                <span className="block text-xs text-indigo-500 mb-2">Format: text, type, options, answer, marks, difficulty</span>
-                <span className="inline-block px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded-full font-medium">Draft fields allowed</span>
+                <span className="block text-xs text-indigo-500 mb-2">Format: text, type, options, correct_answer, marks, difficulty</span>
+                <span className="inline-block px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded-full font-medium">Up to 500 questions and 1 MiB</span>
               </label>
             </div>
+            {uploadErrors.length > 0 && (
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-red-700" aria-label="CSV upload errors">
+                {uploadErrors.map((message) => <li key={message}>{message}</li>)}
+              </ul>
+            )}
           </div>
         </div>
 
